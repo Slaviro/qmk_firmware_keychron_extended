@@ -12,7 +12,7 @@ void PIXEL_FRACTAL_init(void) {
     fractal_wait_timer = 0;
 }
 
-static bool PIXEL_FRACTAL(effect_params_t* params) {
+bool PIXEL_FRACTAL(effect_params_t* params) {
 #        if MATRIX_COLS < 2
 #            define MID_COL 1
 #        else
