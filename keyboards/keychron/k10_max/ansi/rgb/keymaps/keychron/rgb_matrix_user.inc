@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Ripple: all keys glow in the configured colour at the configured brightness.
-// Every key press sends a wide rainbow band outwards from that key. The band
-// keeps its full colour all the way to the edge of the keyboard and moves
-// slowly enough that each key changes colour smoothly instead of blinking.
+// Every key press picks one random colour and sends a wide band of that colour
+// outwards from the key. The band keeps its full colour all the way to the edge
+// of the keyboard and moves slowly enough that each key changes colour smoothly
+// instead of blinking.
 // The pressed key itself flashes white so it stays visible while typing.
 // Speed sets how fast the band travels.
 
@@ -39,9 +40,10 @@ RGB_MATRIX_EFFECT(RIPPLE)
 #        ifndef RIPPLE_KEY_FADE_MS
 #            define RIPPLE_KEY_FADE_MS 450
 #        endif
-// Hue offset between consecutive bands.
-#        ifndef RIPPLE_HUE_STEP
-#            define RIPPLE_HUE_STEP 48
+// A new band's random hue is kept at least this far from the previous band's hue and from
+// the background hue, so neighbouring bands and the background stay distinguishable.
+#        ifndef RIPPLE_HUE_MIN_DISTANCE
+#            define RIPPLE_HUE_MIN_DISTANCE 28
 #        endif
 // Number of bands that can be on the keyboard at once; the oldest is dropped beyond that.
 #        ifndef RIPPLE_MAX_RINGS
@@ -72,6 +74,23 @@ static void ripple_reset(uint32_t now) {
     ripple_last_frame = now;
 }
 
+static inline uint8_t ripple_hue_distance(uint8_t a, uint8_t b) {
+    uint8_t d = a - b;
+    return d > 127 ? 256 - d : d;
+}
+
+// One random colour per band.
+static uint8_t ripple_pick_hue(void) {
+    uint8_t hue = random8();
+    for (uint8_t attempt = 0; attempt < 8; attempt++) {
+        bool near_previous   = ripple_have_ring && ripple_hue_distance(hue, ripple_hue) < RIPPLE_HUE_MIN_DISTANCE;
+        bool near_background = rgb_matrix_config.hsv.s > 64 && ripple_hue_distance(hue, rgb_matrix_config.hsv.h) < RIPPLE_HUE_MIN_DISTANCE;
+        if (!near_previous && !near_background) break;
+        hue = random8();
+    }
+    return hue;
+}
+
 // Start bands for key presses that arrived since the previous frame.
 static void ripple_collect(uint32_t now) {
     for (uint8_t j = 0; j < g_last_hit_tracker.count; j++) {
@@ -91,13 +110,13 @@ static void ripple_collect(uint32_t now) {
         ring->start         = pressed_at;
         ring->x             = g_last_hit_tracker.x[j];
         ring->y             = g_last_hit_tracker.y[j];
-        ring->hue           = ripple_hue;
+        ring->hue           = ripple_pick_hue();
+        ripple_hue          = ring->hue;
         // LED coordinates span 0..224 by 0..64; the band is done once it has passed the farthest corner.
         int16_t far_x = ring->x > 112 ? ring->x : 224 - ring->x;
         int16_t far_y = ring->y > 32 ? ring->y : 64 - ring->y;
         ring->reach   = sqrt16(far_x * far_x + far_y * far_y);
         ring->active  = true;
-        ripple_hue += RIPPLE_HUE_STEP;
         ripple_last_start = pressed_at;
         ripple_have_ring  = true;
     }
@@ -126,6 +145,7 @@ static bool RIPPLE(effect_params_t* params) {
     // Squared inner and outer radius of each band, so most LEDs are rejected without a square root.
     int32_t inner2[RIPPLE_MAX_RINGS] = {0};
     int32_t outer2[RIPPLE_MAX_RINGS] = {0};
+    rgb_t   colour[RIPPLE_MAX_RINGS];
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) {
         if (!ripple_rings[r].active) continue;
         uint32_t travel = (now - ripple_rings[r].start) * velocity / 1024;
@@ -134,6 +154,7 @@ static bool RIPPLE(effect_params_t* params) {
             continue;
         }
         radius[r]      = travel;
+        colour[r]      = rgb_matrix_hsv_to_rgb((hsv_t){ripple_rings[r].hue, 255, rgb_matrix_config.hsv.v});
         int32_t inner  = (int32_t)travel - RIPPLE_BAND_HALF_WIDTH;
         int32_t outer  = (int32_t)travel + RIPPLE_BAND_HALF_WIDTH;
         inner2[r]      = inner > 0 ? inner * inner : -1;
@@ -172,9 +193,8 @@ static bool RIPPLE(effect_params_t* params) {
             int16_t inside = RIPPLE_BAND_HALF_WIDTH - (offset < 0 ? -offset : offset);
             if (inside <= 0) continue;
 
-            // A full rainbow across the width of the band, at full saturation.
-            uint8_t hue  = ripple_rings[r].hue + (uint8_t)((offset + RIPPLE_BAND_HALF_WIDTH) * 255 / (2 * RIPPLE_BAND_HALF_WIDTH));
-            rgb_t   band = rgb_matrix_hsv_to_rgb((hsv_t){hue, 255, value});
+            // The whole band has the one colour picked for it, at full saturation.
+            const rgb_t band = colour[r];
             if (inside >= RIPPLE_BAND_EDGE) {
                 rgb = band;
             } else {
