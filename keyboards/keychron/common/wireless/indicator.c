@@ -198,6 +198,12 @@ void indicator_init(void) {
 #endif
 }
 
+/* Backlight idle timeout while connected to a wireless host, in milliseconds.
+ * UINT32_MAX never turns the backlight off. */
+__attribute__((weak)) uint32_t connected_backlight_timeout_ms(void) {
+    return (uint32_t)backlit_disable_time * 1000;
+}
+
 #if defined(LED_MATRIX_ENABLE) || defined(RGB_MATRIX_ENABLE)
 void indicator_reset_backlit_time(void) {
     LED_DRIVER_DISABLE_TIME_RESET();
@@ -463,7 +469,7 @@ void indicator_set(wt_state_t state, uint8_t host_index) {
                 indicator_set_backlit_timeout(DECIDE_TIME(0, 0));
             else
 #    endif
-                indicator_set_backlit_timeout(DECIDE_TIME(backlit_disable_time * 1000, indicator_config.duration));
+                indicator_set_backlit_timeout(DECIDE_TIME(connected_backlight_timeout_ms(), indicator_config.duration));
 #endif
 #if defined WIN_LOCK_LED_PIN
             gpio_write_pin(WIN_LOCK_LED_PIN, keymap_config.no_gui ? WIN_LOCK_LED_PIN_ON_STATE : !WIN_LOCK_LED_PIN_ON_STATE);

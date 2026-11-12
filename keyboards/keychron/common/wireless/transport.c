@@ -138,6 +138,11 @@ __attribute__((weak)) void usb_transport_enable(bool enable) {
     }
 }
 
+/* Backlight idle timeout in USB mode, in milliseconds. UINT32_MAX never turns the backlight off. */
+__attribute__((weak)) uint32_t usb_backlight_timeout_ms(void) {
+    return UINT32_MAX;
+}
+
 void set_transport(transport_t new_transport) {
     if (transport != new_transport) {
         if (transport == TRANSPORT_USB || ((transport != TRANSPORT_USB) && wireless_get_state() == WT_CONNECTED)) {
@@ -236,13 +241,13 @@ void transport_changed(transport_t new_transport) {
 
 #if defined(RGB_MATRIX_ENABLE) && defined(RGB_MATRIX_TIMEOUT)
 #    if (RGB_MATRIX_TIMEOUT > 0)
-    rgb_matrix_disable_timeout_set(RGB_MATRIX_TIMEOUT_INFINITE);
+    rgb_matrix_disable_timeout_set(usb_backlight_timeout_ms());
     rgb_matrix_disable_time_reset();
 #    endif
 #endif
 #if defined(LED_MATRIX_ENABLE) && defined(LED_MATRIX_TIMEOUT)
 #    if (LED_MATRIX_TIMEOUT > 0)
-    led_matrix_disable_timeout_set(LED_MATRIX_TIMEOUT_INFINITE);
+    led_matrix_disable_timeout_set(usb_backlight_timeout_ms());
     led_matrix_disable_time_reset();
 #    endif
 #endif

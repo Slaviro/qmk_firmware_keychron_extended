@@ -42,7 +42,7 @@ typedef struct {
     uint8_t delay;          // minimum time between two waves, in units of 10 ms
 } ripple_config_t;
 
-_Static_assert(sizeof(ripple_config_t) == 8, "ripple_config_t must match VIA_EEPROM_CUSTOM_CONFIG_SIZE");
+_Static_assert(sizeof(ripple_config_t) == 8, "ripple_config_t is stored as 8 bytes at the start of VIA's custom config area");
 
 extern ripple_config_t ripple_config;
 

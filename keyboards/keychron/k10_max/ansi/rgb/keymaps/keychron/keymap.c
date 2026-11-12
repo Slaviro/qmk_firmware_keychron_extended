@@ -17,6 +17,9 @@
 #include QMK_KEYBOARD_H
 #include "keychron_common.h"
 #include "ripple.h"
+#include "transport.h"
+#include "wireless.h"
+#include "indicator.h"
 
 // ---------------------------------------------------------------------------
 // Ripple effect settings: defaults, storage and the VIA custom channel.
@@ -55,8 +58,90 @@ void ripple_config_load(void) {
     ripple_config_sanitize();
 }
 
+// ---------------------------------------------------------------------------
+// Backlight idle timeout: one value for cable, Bluetooth and 2.4 GHz.
+// ---------------------------------------------------------------------------
+
+#define IDLE_CONFIG_VERSION 0xB1
+#define IDLE_CONFIG_OFFSET sizeof(ripple_config_t)
+#define BACKLIGHT_TIMEOUT_DEFAULT_MIN 20
+#define BACKLIGHT_TIMEOUT_MAX_MIN 60
+
+// VIA value ID on id_custom_channel (1..6 are the Ripple settings, see ripple.h).
+#define id_backlight_timeout 7
+
+typedef struct {
+    uint8_t version;
+    uint8_t backlight_timeout_min; // minutes without a key press before the backlight turns off; 0 = never
+} idle_config_t;
+
+_Static_assert(sizeof(ripple_config_t) + sizeof(idle_config_t) <= VIA_EEPROM_CUSTOM_CONFIG_SIZE, "settings do not fit VIA_EEPROM_CUSTOM_CONFIG_SIZE");
+
+static idle_config_t idle_config;
+
+static uint32_t backlight_timeout_ms(void) {
+    return idle_config.backlight_timeout_min ? idle_config.backlight_timeout_min * 60000UL : UINT32_MAX;
+}
+
+// The Keychron code asks these two hooks for the idle timeout: in cable mode and while a
+// wireless host is connected. Both now return the same setting.
+uint32_t usb_backlight_timeout_ms(void) {
+    return backlight_timeout_ms();
+}
+
+uint32_t connected_backlight_timeout_ms(void) {
+    return backlight_timeout_ms();
+}
+
+// Make a changed setting take effect at once, in the states where the idle timeout is the one in force.
+static void backlight_timeout_apply(void) {
+    if (get_transport() == TRANSPORT_USB || ((get_transport() & TRANSPORT_WIRELESS) && wireless_get_state() == WT_CONNECTED)) {
+        indicator_set_backlit_timeout(backlight_timeout_ms());
+    }
+}
+
+static void idle_config_save(void) {
+    via_update_custom_config(&idle_config, IDLE_CONFIG_OFFSET, sizeof(idle_config));
+}
+
+static void idle_config_load(void) {
+    via_read_custom_config(&idle_config, IDLE_CONFIG_OFFSET, sizeof(idle_config));
+    if (idle_config.version != IDLE_CONFIG_VERSION) {
+        idle_config.version               = IDLE_CONFIG_VERSION;
+        idle_config.backlight_timeout_min = BACKLIGHT_TIMEOUT_DEFAULT_MIN;
+        idle_config_save();
+    }
+    if (idle_config.backlight_timeout_min > BACKLIGHT_TIMEOUT_MAX_MIN) idle_config.backlight_timeout_min = BACKLIGHT_TIMEOUT_MAX_MIN;
+}
+
+// ---------------------------------------------------------------------------
+// Guard against a changed storage layout.
+//
+// VIA keeps its keymap right after the custom config area and trusts it whenever the firmware
+// build *date* matches. If VIA_EEPROM_CUSTOM_CONFIG_SIZE changes between two builds made on the
+// same day, the stored keymap would be read at shifted addresses and every key would be wrong.
+// A marker in the last byte of the area detects that and makes VIA rebuild its storage.
+// ---------------------------------------------------------------------------
+
+#define STORAGE_MARK_OFFSET (VIA_EEPROM_CUSTOM_CONFIG_SIZE - 1)
+#define STORAGE_MARK ((uint8_t)(0xA5 ^ VIA_EEPROM_CUSTOM_CONFIG_SIZE))
+
+_Static_assert(sizeof(ripple_config_t) + sizeof(idle_config_t) <= STORAGE_MARK_OFFSET, "settings overlap the storage marker");
+
+// Called by via_init() before it checks whether the stored data is valid.
+void via_init_kb(void) {
+    uint8_t mark = 0;
+    via_read_custom_config(&mark, STORAGE_MARK_OFFSET, sizeof(mark));
+    if (mark != STORAGE_MARK) {
+        via_eeprom_set_valid(false); // via_init() then resets the keymap, macros and layout options
+        mark = STORAGE_MARK;
+        via_update_custom_config(&mark, STORAGE_MARK_OFFSET, sizeof(mark));
+    }
+}
+
 void keyboard_post_init_user(void) {
     ripple_config_load();
+    idle_config_load();
 }
 
 // VIA sends: data = [ command_id, channel_id, value_id, value_data... ]
@@ -93,6 +178,10 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 case id_ripple_delay:
                     ripple_config.delay = value[0];
                     break;
+                case id_backlight_timeout:
+                    idle_config.backlight_timeout_min = value[0] > BACKLIGHT_TIMEOUT_MAX_MIN ? BACKLIGHT_TIMEOUT_MAX_MIN : value[0];
+                    backlight_timeout_apply();
+                    break;
                 default:
                     *command_id = id_unhandled;
                     return;
@@ -121,6 +210,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 case id_ripple_delay:
                     value[0] = ripple_config.delay;
                     break;
+                case id_backlight_timeout:
+                    value[0] = idle_config.backlight_timeout_min;
+                    break;
                 default:
                     *command_id = id_unhandled;
                     return;
@@ -129,6 +221,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 
         case id_custom_save:
             ripple_config_save();
+            idle_config_save();
             break;
 
         default:
