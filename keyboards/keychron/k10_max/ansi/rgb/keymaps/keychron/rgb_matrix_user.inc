@@ -4,17 +4,13 @@
 // Ripple: all keys glow in the configured colour at the configured brightness.
 // Every key press picks one random colour and sends a wide band of that colour
 // outwards from the key. The band keeps its full colour all the way to the edge
-// of the keyboard and moves slowly enough that each key changes colour smoothly
-// instead of blinking.
-// The pressed key itself flashes white so it stays visible while typing.
-// Speed sets how fast the band travels.
+// of the keyboard. Keys that are not under a band keep the background colour,
+// including the key being pressed. Speed sets how fast the band travels.
 
 #ifdef RGB_MATRIX_KEYREACTIVE_ENABLED
 RGB_MATRIX_EFFECT(RIPPLE)
 
 #    ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
-
-#        include "matrix.h"
 
 // Half-width of the band in LED coordinate units (one key is about 10 units wide).
 #        ifndef RIPPLE_BAND_HALF_WIDTH
@@ -25,20 +21,16 @@ RGB_MATRIX_EFFECT(RIPPLE)
 #            define RIPPLE_BAND_EDGE 5
 #        endif
 // Band speed in 1/1024 of a coordinate unit per millisecond at speed 0 and at speed 255.
-// 15 is one key every 0.7 s, 153 is one key every 70 ms.
+// 27 is one key every 0.4 s; 410 crosses the whole keyboard in about half a second.
 #        ifndef RIPPLE_SPEED_MIN
-#            define RIPPLE_SPEED_MIN 15
+#            define RIPPLE_SPEED_MIN 27
 #        endif
 #        ifndef RIPPLE_SPEED_MAX
-#            define RIPPLE_SPEED_MAX 153
+#            define RIPPLE_SPEED_MAX 410
 #        endif
 // Minimum time between two bands in milliseconds; 0 starts a band on every press.
 #        ifndef RIPPLE_MIN_INTERVAL_MS
 #            define RIPPLE_MIN_INTERVAL_MS 0
-#        endif
-// How long the pressed key keeps its white flash after the press, in milliseconds.
-#        ifndef RIPPLE_KEY_FADE_MS
-#            define RIPPLE_KEY_FADE_MS 450
 #        endif
 // A new band's random hue is kept at least this far from the previous band's hue and from
 // the background hue, so neighbouring bands and the background stay distinguishable.
@@ -161,20 +153,7 @@ static bool RIPPLE(effect_params_t* params) {
         outer2[r]      = outer * outer;
     }
 
-    // Keys that are physically held right now.
-    uint8_t held[(RGB_MATRIX_LED_COUNT + 7) / 8] = {0};
-    for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
-        const matrix_row_t pressed = matrix_get_row(row);
-        for (uint8_t col = 0; col < MATRIX_COLS; col++) {
-            uint8_t led = g_led_config.matrix_co[row][col];
-            if (led != NO_LED && (pressed & ((matrix_row_t)1 << col))) {
-                held[led / 8] |= 1 << (led % 8);
-            }
-        }
-    }
-
-    const rgb_t   background = rgb_matrix_hsv_to_rgb(rgb_matrix_config.hsv);
-    const uint8_t value      = rgb_matrix_config.hsv.v;
+    const rgb_t background = rgb_matrix_hsv_to_rgb(rgb_matrix_config.hsv);
 
     for (uint8_t i = led_min; i < led_max; i++) {
         RGB_MATRIX_TEST_LED_FLAGS();
@@ -203,21 +182,6 @@ static bool RIPPLE(effect_params_t* params) {
                 rgb.g         = ripple_mix(rgb.g, band.g, alpha);
                 rgb.b         = ripple_mix(rgb.b, band.b, alpha);
             }
-        }
-
-        // White flash on the pressed key: full while held, then fading out.
-        uint8_t key = (held[i / 8] & (1 << (i % 8))) ? 255 : 0;
-        for (uint8_t j = 0; j < g_last_hit_tracker.count && key < 255; j++) {
-            uint16_t tick = g_last_hit_tracker.tick[j];
-            if (g_last_hit_tracker.index[j] == i && tick < RIPPLE_KEY_FADE_MS) {
-                uint8_t glow = 255 - (uint8_t)((uint32_t)tick * 255 / RIPPLE_KEY_FADE_MS);
-                if (glow > key) key = glow;
-            }
-        }
-        if (key) {
-            rgb.r = ripple_mix(rgb.r, value, key);
-            rgb.g = ripple_mix(rgb.g, value, key);
-            rgb.b = ripple_mix(rgb.b, value, key);
         }
 
         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
