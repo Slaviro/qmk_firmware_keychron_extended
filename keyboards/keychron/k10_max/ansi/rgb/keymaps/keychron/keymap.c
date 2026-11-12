@@ -16,6 +16,126 @@
 
 #include QMK_KEYBOARD_H
 #include "keychron_common.h"
+#include "ripple.h"
+
+// ---------------------------------------------------------------------------
+// Ripple effect settings: defaults, storage and the VIA custom channel.
+// ---------------------------------------------------------------------------
+
+ripple_config_t ripple_config;
+
+static void ripple_config_sanitize(void) {
+    if (ripple_config.width < RIPPLE_WIDTH_MIN) ripple_config.width = RIPPLE_WIDTH_MIN;
+    if (ripple_config.width > RIPPLE_WIDTH_MAX) ripple_config.width = RIPPLE_WIDTH_MAX;
+    if (ripple_config.colour_mode >= RIPPLE_COLOUR_MODE_COUNT) ripple_config.colour_mode = RIPPLE_COLOUR_RANDOM;
+    if (ripple_config.delay > RIPPLE_DELAY_MAX) ripple_config.delay = RIPPLE_DELAY_MAX;
+}
+
+static void ripple_config_defaults(void) {
+    ripple_config.version        = RIPPLE_CONFIG_VERSION;
+    ripple_config.background_val = 255;
+    ripple_config.effect_val     = 255;
+    ripple_config.width          = 3;
+    ripple_config.colour_mode    = RIPPLE_COLOUR_RANDOM;
+    ripple_config.hue            = 0;
+    ripple_config.sat            = 255;
+    ripple_config.delay          = 0;
+}
+
+void ripple_config_save(void) {
+    via_update_custom_config(&ripple_config, 0, sizeof(ripple_config));
+}
+
+void ripple_config_load(void) {
+    via_read_custom_config(&ripple_config, 0, sizeof(ripple_config));
+    if (ripple_config.version != RIPPLE_CONFIG_VERSION) {
+        ripple_config_defaults();
+        ripple_config_save();
+    }
+    ripple_config_sanitize();
+}
+
+void keyboard_post_init_user(void) {
+    ripple_config_load();
+}
+
+// VIA sends: data = [ command_id, channel_id, value_id, value_data... ]
+void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
+    uint8_t *command_id = &data[0];
+    uint8_t  channel_id = data[1];
+    uint8_t  value_id   = data[2];
+    uint8_t *value      = &data[3];
+
+    if (channel_id != id_custom_channel) {
+        *command_id = id_unhandled;
+        return;
+    }
+
+    switch (*command_id) {
+        case id_custom_set_value:
+            switch (value_id) {
+                case id_ripple_background_brightness:
+                    ripple_config.background_val = value[0];
+                    break;
+                case id_ripple_effect_brightness:
+                    ripple_config.effect_val = value[0];
+                    break;
+                case id_ripple_width:
+                    ripple_config.width = value[0];
+                    break;
+                case id_ripple_colour_mode:
+                    ripple_config.colour_mode = value[0];
+                    break;
+                case id_ripple_colour:
+                    ripple_config.hue = value[0];
+                    ripple_config.sat = value[1];
+                    break;
+                case id_ripple_delay:
+                    ripple_config.delay = value[0];
+                    break;
+                default:
+                    *command_id = id_unhandled;
+                    return;
+            }
+            ripple_config_sanitize();
+            break;
+
+        case id_custom_get_value:
+            switch (value_id) {
+                case id_ripple_background_brightness:
+                    value[0] = ripple_config.background_val;
+                    break;
+                case id_ripple_effect_brightness:
+                    value[0] = ripple_config.effect_val;
+                    break;
+                case id_ripple_width:
+                    value[0] = ripple_config.width;
+                    break;
+                case id_ripple_colour_mode:
+                    value[0] = ripple_config.colour_mode;
+                    break;
+                case id_ripple_colour:
+                    value[0] = ripple_config.hue;
+                    value[1] = ripple_config.sat;
+                    break;
+                case id_ripple_delay:
+                    value[0] = ripple_config.delay;
+                    break;
+                default:
+                    *command_id = id_unhandled;
+                    return;
+            }
+            break;
+
+        case id_custom_save:
+            ripple_config_save();
+            break;
+
+        default:
+            *command_id = id_unhandled;
+            break;
+    }
+}
 
 enum layers {
     MAC_BASE,

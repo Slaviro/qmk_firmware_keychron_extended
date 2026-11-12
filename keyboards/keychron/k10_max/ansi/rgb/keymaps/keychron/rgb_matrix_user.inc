@@ -1,24 +1,27 @@
 // Copyright 2026 Vyacheslav Krenev
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Ripple: all keys glow in the configured colour at the configured brightness.
-// Every key press picks one random colour and sends a wide band of that colour
-// outwards from the key. The band keeps its full colour all the way to the edge
-// of the keyboard. Keys that are not under a band keep the background colour,
-// including the key being pressed. Speed sets how fast the band travels.
+// Ripple: all keys glow in the background colour, and every key press sends a
+// band outwards from that key. The band keeps its full colour all the way to
+// the edge of the keyboard and has soft leading and trailing edges, so a key
+// brightens and fades instead of switching.
+//
+// Background colour is the usual hue/saturation setting; speed sets how fast
+// the band travels. Everything else comes from ripple_config (see ripple.h),
+// which is edited from VIA: background and wave brightness, wave width, wave
+// colour (fixed, random or rainbow) and the minimum time between two waves.
+// The usual brightness setting scales both brightnesses.
 
 #ifdef RGB_MATRIX_KEYREACTIVE_ENABLED
 RGB_MATRIX_EFFECT(RIPPLE)
 
 #    ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
 
-// Half-width of the band in LED coordinate units (one key is about 10 units wide).
-#        ifndef RIPPLE_BAND_HALF_WIDTH
-#            define RIPPLE_BAND_HALF_WIDTH 16
-#        endif
-// Width of the soft edge on each side of the band; the rest of the band is fully opaque.
-#        ifndef RIPPLE_BAND_EDGE
-#            define RIPPLE_BAND_EDGE 5
+#        include "ripple.h"
+
+// LED coordinates per key: the keyboard is 224 units and 21.5 keys wide.
+#        ifndef RIPPLE_UNITS_PER_KEY_X2
+#            define RIPPLE_UNITS_PER_KEY_X2 21 // twice the key pitch, to keep half a key in integers
 #        endif
 // Band speed in 1/1024 of a coordinate unit per millisecond at speed 0 and at speed 255.
 // The middle of the range (speed 127) matches the Logitech "ripple key press" effect, which was
@@ -29,10 +32,6 @@ RGB_MATRIX_EFFECT(RIPPLE)
 #        endif
 #        ifndef RIPPLE_SPEED_MAX
 #            define RIPPLE_SPEED_MAX 610
-#        endif
-// Minimum time between two bands in milliseconds; 0 starts a band on every press.
-#        ifndef RIPPLE_MIN_INTERVAL_MS
-#            define RIPPLE_MIN_INTERVAL_MS 0
 #        endif
 // A new band's random hue is kept at least this far from the previous band's hue and from
 // the background hue, so neighbouring bands and the background stay distinguishable.
@@ -48,7 +47,7 @@ typedef struct {
     uint32_t start; // g_rgb_timer value when the band was started
     uint8_t  x;
     uint8_t  y;
-    uint8_t  hue;
+    uint8_t  hue;   // random hue for RIPPLE_COLOUR_RANDOM, rainbow offset for RIPPLE_COLOUR_RAINBOW
     uint8_t  reach; // distance from the origin to the farthest corner of the keyboard
     bool     active;
 } ripple_ring_t;
@@ -78,7 +77,7 @@ static uint8_t ripple_pick_hue(void) {
     uint8_t hue = random8();
     for (uint8_t attempt = 0; attempt < 8; attempt++) {
         bool near_previous   = ripple_have_ring && ripple_hue_distance(hue, ripple_hue) < RIPPLE_HUE_MIN_DISTANCE;
-        bool near_background = rgb_matrix_config.hsv.s > 64 && ripple_hue_distance(hue, rgb_matrix_config.hsv.h) < RIPPLE_HUE_MIN_DISTANCE;
+        bool near_background = rgb_matrix_config.hsv.s > 64 && ripple_config.background_val > 0 && ripple_hue_distance(hue, rgb_matrix_config.hsv.h) < RIPPLE_HUE_MIN_DISTANCE;
         if (!near_previous && !near_background) break;
         hue = random8();
     }
@@ -87,6 +86,8 @@ static uint8_t ripple_pick_hue(void) {
 
 // Start bands for key presses that arrived since the previous frame.
 static void ripple_collect(uint32_t now) {
+    const uint32_t min_interval = (uint32_t)ripple_config.delay * 10;
+
     for (uint8_t j = 0; j < g_last_hit_tracker.count; j++) {
         uint16_t tick = g_last_hit_tracker.tick[j];
         // Old entries can linger in the tracker with a stale tick; only fresh presses start bands.
@@ -95,9 +96,7 @@ static void ripple_collect(uint32_t now) {
         if (pressed_at <= ripple_last_seen) continue;
         ripple_last_seen = pressed_at;
 
-#        if RIPPLE_MIN_INTERVAL_MS > 0
-        if (ripple_have_ring && pressed_at - ripple_last_start < RIPPLE_MIN_INTERVAL_MS) continue;
-#        endif
+        if (min_interval && ripple_have_ring && pressed_at - ripple_last_start < min_interval) continue;
 
         ripple_ring_t* ring = &ripple_rings[ripple_next];
         ripple_next         = (ripple_next + 1) % RIPPLE_MAX_RINGS;
@@ -133,7 +132,17 @@ static bool RIPPLE(effect_params_t* params) {
         ripple_last_frame = now;
     }
 
-    // Radius of every band for this frame.
+    // Band geometry from the settings. The outer half of each side is a soft edge.
+    const int16_t half_width = (int16_t)ripple_config.width * RIPPLE_UNITS_PER_KEY_X2 / 4;
+    const int16_t edge       = half_width / 2 > 2 ? half_width / 2 : 2;
+
+    // Brightness: the usual brightness setting scales both the background and the wave.
+    const uint8_t master     = rgb_matrix_config.hsv.v;
+    const uint8_t wave_val   = scale8(ripple_config.effect_val, master);
+    const rgb_t   background = rgb_matrix_hsv_to_rgb((hsv_t){rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s, scale8(ripple_config.background_val, master)});
+    const uint8_t mode       = ripple_config.colour_mode;
+
+    // Radius of every band for this frame, and its colour where that is the same for the whole band.
     const uint32_t velocity = RIPPLE_SPEED_MIN + (uint32_t)rgb_matrix_config.speed * (RIPPLE_SPEED_MAX - RIPPLE_SPEED_MIN) / 255;
     int16_t        radius[RIPPLE_MAX_RINGS] = {0};
     // Squared inner and outer radius of each band, so most LEDs are rejected without a square root.
@@ -143,19 +152,21 @@ static bool RIPPLE(effect_params_t* params) {
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) {
         if (!ripple_rings[r].active) continue;
         uint32_t travel = (now - ripple_rings[r].start) * velocity / 1024;
-        if (travel > (uint32_t)ripple_rings[r].reach + RIPPLE_BAND_HALF_WIDTH) {
+        if (travel > (uint32_t)ripple_rings[r].reach + half_width) {
             ripple_rings[r].active = false;
             continue;
         }
-        radius[r]      = travel;
-        colour[r]      = rgb_matrix_hsv_to_rgb((hsv_t){ripple_rings[r].hue, 255, rgb_matrix_config.hsv.v});
-        int32_t inner  = (int32_t)travel - RIPPLE_BAND_HALF_WIDTH;
-        int32_t outer  = (int32_t)travel + RIPPLE_BAND_HALF_WIDTH;
-        inner2[r]      = inner > 0 ? inner * inner : -1;
-        outer2[r]      = outer * outer;
+        radius[r] = travel;
+        if (mode == RIPPLE_COLOUR_FIXED) {
+            colour[r] = rgb_matrix_hsv_to_rgb((hsv_t){ripple_config.hue, ripple_config.sat, wave_val});
+        } else {
+            colour[r] = rgb_matrix_hsv_to_rgb((hsv_t){ripple_rings[r].hue, 255, wave_val});
+        }
+        int32_t inner = (int32_t)travel - half_width;
+        int32_t outer = (int32_t)travel + half_width;
+        inner2[r]     = inner > 0 ? inner * inner : -1;
+        outer2[r]     = outer * outer;
     }
-
-    const rgb_t background = rgb_matrix_hsv_to_rgb(rgb_matrix_config.hsv);
 
     for (uint8_t i = led_min; i < led_max; i++) {
         RGB_MATRIX_TEST_LED_FLAGS();
@@ -166,20 +177,24 @@ static bool RIPPLE(effect_params_t* params) {
         for (uint8_t n = 0; n < RIPPLE_MAX_RINGS; n++) {
             const uint8_t r = (ripple_next + n) % RIPPLE_MAX_RINGS;
             if (!ripple_rings[r].active) continue;
-            int32_t dx     = g_led_config.point[i].x - ripple_rings[r].x;
-            int32_t dy     = g_led_config.point[i].y - ripple_rings[r].y;
-            int32_t dist2  = dx * dx + dy * dy;
+            int32_t dx    = g_led_config.point[i].x - ripple_rings[r].x;
+            int32_t dy    = g_led_config.point[i].y - ripple_rings[r].y;
+            int32_t dist2 = dx * dx + dy * dy;
             if (dist2 <= inner2[r] || dist2 >= outer2[r]) continue;
-            int16_t offset = (int16_t)sqrt16(dist2) - radius[r]; // negative inside the band's centre line
-            int16_t inside = RIPPLE_BAND_HALF_WIDTH - (offset < 0 ? -offset : offset);
+            int16_t offset = (int16_t)sqrt16(dist2) - radius[r]; // negative behind the band's centre line
+            int16_t inside = half_width - (offset < 0 ? -offset : offset);
             if (inside <= 0) continue;
 
-            // The whole band has the one colour picked for it, at full saturation.
-            const rgb_t band = colour[r];
-            if (inside >= RIPPLE_BAND_EDGE) {
+            rgb_t band = colour[r];
+            if (mode == RIPPLE_COLOUR_RAINBOW) {
+                // A full rainbow across the width of the band.
+                uint8_t hue = ripple_rings[r].hue + (uint8_t)((offset + half_width) * 255 / (2 * half_width));
+                band        = rgb_matrix_hsv_to_rgb((hsv_t){hue, 255, wave_val});
+            }
+            if (inside >= edge) {
                 rgb = band;
             } else {
-                uint8_t alpha = inside * 255 / RIPPLE_BAND_EDGE;
+                uint8_t alpha = inside * 255 / edge;
                 rgb.r         = ripple_mix(rgb.r, band.r, alpha);
                 rgb.g         = ripple_mix(rgb.g, band.g, alpha);
                 rgb.b         = ripple_mix(rgb.b, band.b, alpha);
