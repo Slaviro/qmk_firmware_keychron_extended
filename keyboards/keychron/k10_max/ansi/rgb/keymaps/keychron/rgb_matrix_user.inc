@@ -14,19 +14,21 @@ RGB_MATRIX_EFFECT(RIPPLE)
 
 // Half-width of the band in LED coordinate units (one key is about 10 units wide).
 #        ifndef RIPPLE_BAND_HALF_WIDTH
-#            define RIPPLE_BAND_HALF_WIDTH 20
+#            define RIPPLE_BAND_HALF_WIDTH 16
 #        endif
 // Width of the soft edge on each side of the band; the rest of the band is fully opaque.
 #        ifndef RIPPLE_BAND_EDGE
 #            define RIPPLE_BAND_EDGE 5
 #        endif
 // Band speed in 1/1024 of a coordinate unit per millisecond at speed 0 and at speed 255.
-// 27 is one key every 0.4 s; 410 crosses the whole keyboard in about half a second.
+// The middle of the range (speed 127) matches the Logitech "ripple key press" effect, which was
+// measured from video at about 31 keys per second with a band about three keys wide.
+// 60 is one key every 0.18 s; 610 is about 57 keys per second.
 #        ifndef RIPPLE_SPEED_MIN
-#            define RIPPLE_SPEED_MIN 27
+#            define RIPPLE_SPEED_MIN 60
 #        endif
 #        ifndef RIPPLE_SPEED_MAX
-#            define RIPPLE_SPEED_MAX 410
+#            define RIPPLE_SPEED_MAX 610
 #        endif
 // Minimum time between two bands in milliseconds; 0 starts a band on every press.
 #        ifndef RIPPLE_MIN_INTERVAL_MS
