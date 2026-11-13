@@ -21,8 +21,9 @@
 RGB_MATRIX_EFFECT(PER_KEY_RGB)
 RGB_MATRIX_EFFECT(MIXED_RGB)
 #    ifdef RIPPLE_ENABLE
-// Keep this after MIXED_RGB: effects from MIXED_RGB onwards cannot be used inside a mixed layout.
-RGB_MATRIX_EFFECT(RIPPLE)
+// Keep these after MIXED_RGB: effects from MIXED_RGB onwards cannot be used inside a mixed layout.
+RGB_MATRIX_EFFECT(RIPPLE_LINEAR)
+RGB_MATRIX_EFFECT(RIPPLE_ROUND)
 #    endif
 
 #    ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
@@ -38,9 +39,14 @@ bool MIXED_RGB(effect_params_t *params) {
 }
 
 #        ifdef RIPPLE_ENABLE
-bool RIPPLE(effect_params_t *params) {
-    extern bool ripple_effect(effect_params_t * params);
-    return ripple_effect(params);
+bool RIPPLE_LINEAR(effect_params_t *params) {
+    extern bool ripple_linear_effect(effect_params_t * params);
+    return ripple_linear_effect(params);
+}
+
+bool RIPPLE_ROUND(effect_params_t *params) {
+    extern bool ripple_round_effect(effect_params_t * params);
+    return ripple_round_effect(params);
 }
 #        endif
 

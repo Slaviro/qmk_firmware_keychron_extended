@@ -1,14 +1,24 @@
 // Copyright 2026 Vyacheslav Krenev
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Ripple lighting effect. Enable it for a board with RIPPLE_ENABLE = yes in
+// Ripple lighting effects. Enable them for a board with RIPPLE_ENABLE = yes in
 // its rules.mk; the board needs KEYCHRON_RGB_ENABLE and at least one built-in
 // reactive effect (that is what turns on key press tracking).
+//
+// There are two effects, Ripple Linear and Ripple Round. They are the same
+// effect with two sets of wave shapes, and each has a complete set of settings
+// of its own.
 
 #pragma once
 
 #include <stdint.h>
 #include <stdbool.h>
+
+enum ripple_effect_id {
+    RIPPLE_LINEAR = 0,
+    RIPPLE_ROUND,
+    RIPPLE_EFFECT_COUNT
+};
 
 enum ripple_colour_mode {
     RIPPLE_COLOUR_FIXED = 0, // every wave has the colour stored in hue/sat
@@ -17,13 +27,20 @@ enum ripple_colour_mode {
     RIPPLE_COLOUR_MODE_COUNT
 };
 
-// The shape of a wave: which keys are equally far from the pressed key.
+// The shape of a wave. The numbers are stored: add new shapes at the end.
 enum ripple_shape {
-    RIPPLE_SHAPE_CIRCLE = 0,
-    RIPPLE_SHAPE_SQUARE,
-    RIPPLE_SHAPE_DIAMOND,
-    RIPPLE_SHAPE_CROSS,   // only along the row and the column of the pressed key
-    RIPPLE_SHAPE_COLUMNS, // whole columns, moving left and right
+    RIPPLE_SHAPE_CIRCLE = 0, // Round
+    RIPPLE_SHAPE_SQUARE,     // Round
+    RIPPLE_SHAPE_DIAMOND,    // Round
+    RIPPLE_SHAPE_CROSS,      // Linear: along the row and the column of the pressed key
+    RIPPLE_SHAPE_COLUMNS,    // Linear: whole columns, moving left and right
+    RIPPLE_SHAPE_ROW,        // Linear: along the row of the pressed key only
+    RIPPLE_SHAPE_STAR,       // Linear: the cross and both diagonals
+    RIPPLE_SHAPE_SLASH,      // Linear: slanted lines "/" moving left and right
+    RIPPLE_SHAPE_BACKSLASH,  // Linear: slanted lines "\" moving left and right
+    RIPPLE_SHAPE_ELLIPSE,    // Round: a circle stretched sideways, so that it gets to the top and bottom rows about when it gets to the sides
+    RIPPLE_SHAPE_SPIRAL,     // Round: a spiral arm unwinding from the pressed key
+    RIPPLE_SHAPE_RADAR,      // Round: a beam making one turn around the pressed key
     RIPPLE_SHAPE_COUNT
 };
 
@@ -37,10 +54,10 @@ typedef struct {
     uint8_t background_val; // brightness of the background, 0..255
     uint8_t effect_val;     // brightness of the wave, 0..255
     uint8_t width;          // width of the wave in keys, RIPPLE_WIDTH_MIN..RIPPLE_WIDTH_MAX
-    // These two share a byte, like the outline widths below: a larger stored size would reset
-    // every setting the keyboard keeps.
+    // These two share a byte, like the outline widths below: one set of settings sits in a
+    // block that cannot grow without resetting everything the keyboard stores.
     uint8_t colour_mode : 4; // enum ripple_colour_mode
-    uint8_t shape : 4;       // enum ripple_shape
+    uint8_t shape : 4;       // enum ripple_shape; one of the shapes of the effect these settings belong to
     uint8_t hue;            // wave colour for RIPPLE_COLOUR_FIXED
     uint8_t sat;
     uint8_t delay;          // minimum time between two waves, in units of 10 ms
@@ -51,8 +68,11 @@ typedef struct {
 } ripple_config_t;
 
 _Static_assert(sizeof(ripple_config_t) == 9, "ripple_config_t is stored as 9 bytes");
+_Static_assert(RIPPLE_SHAPE_COUNT <= 16, "the shape is stored in four bits");
 
-extern ripple_config_t ripple_config;
+extern ripple_config_t ripple_configs[RIPPLE_EFFECT_COUNT];
 
-void ripple_config_defaults(void); // fill ripple_config with the defaults
-void ripple_config_sanitize(void); // clamp ripple_config to the valid ranges
+bool    ripple_shape_belongs(uint8_t effect, uint8_t shape); // is this one of the effect's shapes?
+uint8_t ripple_default_shape(uint8_t effect);
+void    ripple_config_defaults(uint8_t effect); // fill the effect's settings with the defaults
+void    ripple_config_sanitize(uint8_t effect); // clamp the effect's settings to the valid ranges

@@ -7,6 +7,7 @@
 #include "kc_settings.h"
 
 #ifdef RIPPLE_ENABLE
+#    include "rgb_matrix.h"
 #    include "ripple.h"
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
@@ -21,26 +22,40 @@
 #    include "via.h"
 #endif
 
-#define KC_SETTINGS_VERSION 0xC4
+#define KC_SETTINGS_VERSION 0xC5
 // Earlier versions: Ripple had fewer settings, and the timeout followed right after them.
 #define KC_SETTINGS_VERSION_C1 0xC1 // before the wave outline
 #define KC_C1_RIPPLE_SIZE 7
 #define KC_SETTINGS_VERSION_C2 0xC2 // before the outline width
 #define KC_C2_RIPPLE_SIZE 8
-#define KC_SETTINGS_VERSION_C3 0xC3 // one outline width for both sides; same layout as now
+#define KC_SETTINGS_VERSION_C3 0xC3 // one outline width for both sides; same layout as C4
+#define KC_SETTINGS_VERSION_C4 0xC4 // one Ripple effect; same layout as now, where its place is Ripple Round's
+#define KC_C4_SHAPE_ROWS 5          // a shape that is gone; the number now means another shape
+
+#define KC_TAIL_VERSION 0xE1
 
 enum {
     KC_OFFSET_MARK    = 0,
     KC_OFFSET_VERSION = 1,
-    KC_OFFSET_RIPPLE  = 2, // 9 bytes
+    KC_OFFSET_RIPPLE  = 2, // 9 bytes: Ripple Round
     KC_OFFSET_TIMEOUT = 11,
 };
 
-#ifdef RIPPLE_ENABLE
-_Static_assert(sizeof(ripple_config_t) == KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, "ripple_config_t must fit its place in the stored layout");
-#endif
+// Offsets in the tail block, see eeconfig_kc_settings.h.
+enum {
+    KC_TAIL_OFFSET_VERSION = 0,
+    KC_TAIL_OFFSET_RIPPLE  = 1, // 9 bytes: Ripple Linear
+    KC_TAIL_OFFSET_FREE    = 10,
+};
 
 #define KC_SETTINGS_ADDR(offset) ((uint8_t *)(uintptr_t)(EECONFIG_BASE_KC_SETTINGS + (offset)))
+
+#ifdef RIPPLE_ENABLE
+_Static_assert(sizeof(ripple_config_t) == KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, "ripple_config_t must fit its place in the stored layout");
+_Static_assert(sizeof(ripple_config_t) == KC_TAIL_OFFSET_FREE - KC_TAIL_OFFSET_RIPPLE && KC_TAIL_OFFSET_FREE <= KC_SETTINGS_TAIL_SIZE, "ripple_config_t must fit its place in the tail block");
+#    define KC_TAIL_ADDR(offset) ((uint8_t *)(uintptr_t)(TOTAL_EEPROM_BYTE_COUNT - KC_SETTINGS_TAIL_SIZE + (offset)))
+_Static_assert(DYNAMIC_KEYMAP_EEPROM_MAX_ADDR < TOTAL_EEPROM_BYTE_COUNT - KC_SETTINGS_TAIL_SIZE, "VIA's macros must end before the tail block");
+#endif
 
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
 static uint8_t backlight_timeout_min = BACKLIGHT_TIMEOUT_DEFAULT_MIN;
@@ -52,7 +67,8 @@ static uint8_t backlight_timeout_min = BACKLIGHT_TIMEOUT_DEFAULT_MIN;
 
 static void kc_settings_defaults(void) {
 #ifdef RIPPLE_ENABLE
-    ripple_config_defaults();
+    ripple_config_defaults(RIPPLE_LINEAR);
+    ripple_config_defaults(RIPPLE_ROUND);
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
     backlight_timeout_min = BACKLIGHT_TIMEOUT_DEFAULT_MIN;
@@ -62,7 +78,9 @@ static void kc_settings_defaults(void) {
 void kc_settings_save(void) {
     eeprom_update_byte(KC_SETTINGS_ADDR(KC_OFFSET_VERSION), KC_SETTINGS_VERSION);
 #ifdef RIPPLE_ENABLE
-    eeprom_update_block(&ripple_config, KC_SETTINGS_ADDR(KC_OFFSET_RIPPLE), sizeof(ripple_config));
+    eeprom_update_block(&ripple_configs[RIPPLE_ROUND], KC_SETTINGS_ADDR(KC_OFFSET_RIPPLE), sizeof(ripple_config_t));
+    eeprom_update_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_VERSION), KC_TAIL_VERSION);
+    eeprom_update_block(&ripple_configs[RIPPLE_LINEAR], KC_TAIL_ADDR(KC_TAIL_OFFSET_RIPPLE), sizeof(ripple_config_t));
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
     eeprom_update_byte(KC_SETTINGS_ADDR(KC_OFFSET_TIMEOUT), backlight_timeout_min);
@@ -74,14 +92,14 @@ void kc_settings_reset(void) {
     kc_settings_save();
 }
 
-// Settings that the stored version does not have keep their defaults.
+// Read the main block. Settings that the stored version does not have keep their defaults.
+// Ripple's place there is read into Ripple Round's settings as it is stored, unchecked.
 static void kc_settings_load(uint8_t ripple_size, uint8_t timeout_offset) {
     (void)ripple_size;
     (void)timeout_offset;
     kc_settings_defaults();
 #ifdef RIPPLE_ENABLE
-    eeprom_read_block(&ripple_config, KC_SETTINGS_ADDR(KC_OFFSET_RIPPLE), ripple_size);
-    ripple_config_sanitize();
+    eeprom_read_block(&ripple_configs[RIPPLE_ROUND], KC_SETTINGS_ADDR(KC_OFFSET_RIPPLE), ripple_size);
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
     backlight_timeout_min = eeprom_read_byte(KC_SETTINGS_ADDR(timeout_offset));
@@ -89,31 +107,64 @@ static void kc_settings_load(uint8_t ripple_size, uint8_t timeout_offset) {
 #endif
 }
 
+#ifdef RIPPLE_ENABLE
+// The settings just loaded are those of the one Ripple effect there was before. Both effects
+// start out with them; the shape stays with the effect it belongs to and the other effect gets
+// its own first shape. If the keyboard was showing that effect, it goes on showing the one that
+// has kept the shape.
+static void kc_settings_split_ripple(void) {
+    const bool shape_is_linear    = ripple_shape_belongs(RIPPLE_LINEAR, ripple_configs[RIPPLE_ROUND].shape);
+    ripple_configs[RIPPLE_LINEAR] = ripple_configs[RIPPLE_ROUND];
+    ripple_config_sanitize(RIPPLE_LINEAR);
+    ripple_config_sanitize(RIPPLE_ROUND);
+    // The old effect had the number that Ripple Linear has now.
+    if (!shape_is_linear && rgb_matrix_get_mode() == RGB_MATRIX_CUSTOM_RIPPLE_LINEAR) {
+        rgb_matrix_mode(RGB_MATRIX_CUSTOM_RIPPLE_ROUND);
+    }
+}
+#endif
+
 void kc_settings_init(void) {
-    switch (eeprom_read_byte(KC_SETTINGS_ADDR(KC_OFFSET_VERSION))) {
+    const uint8_t version = eeprom_read_byte(KC_SETTINGS_ADDR(KC_OFFSET_VERSION));
+    switch (version) {
         case KC_SETTINGS_VERSION:
             kc_settings_load(KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, KC_OFFSET_TIMEOUT);
-            break;
+#ifdef RIPPLE_ENABLE
+            ripple_config_sanitize(RIPPLE_ROUND);
+            if (eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_VERSION)) == KC_TAIL_VERSION) {
+                eeprom_read_block(&ripple_configs[RIPPLE_LINEAR], KC_TAIL_ADDR(KC_TAIL_OFFSET_RIPPLE), sizeof(ripple_config_t));
+                ripple_config_sanitize(RIPPLE_LINEAR);
+            } else {
+                // The tail was overwritten, for one by a firmware that keeps macros there.
+                // Ripple Linear has its defaults from kc_settings_load().
+                kc_settings_save();
+            }
+#endif
+            return;
         // Carry the settings of an earlier version over to the current layout.
         case KC_SETTINGS_VERSION_C1:
             kc_settings_load(KC_C1_RIPPLE_SIZE, KC_OFFSET_RIPPLE + KC_C1_RIPPLE_SIZE);
-            kc_settings_save();
             break;
         case KC_SETTINGS_VERSION_C2:
             kc_settings_load(KC_C2_RIPPLE_SIZE, KC_OFFSET_RIPPLE + KC_C2_RIPPLE_SIZE);
-            kc_settings_save();
             break;
         case KC_SETTINGS_VERSION_C3:
+        case KC_SETTINGS_VERSION_C4:
             kc_settings_load(KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, KC_OFFSET_TIMEOUT);
 #ifdef RIPPLE_ENABLE
-            // The single width sat where the width ahead of the wave is now.
-            ripple_config.outline_trail = ripple_config.outline_lead;
+            // C3: the single width sat where the width ahead of the wave is now.
+            if (version == KC_SETTINGS_VERSION_C3) ripple_configs[RIPPLE_ROUND].outline_trail = ripple_configs[RIPPLE_ROUND].outline_lead;
+            if (ripple_configs[RIPPLE_ROUND].shape == KC_C4_SHAPE_ROWS) ripple_configs[RIPPLE_ROUND].shape = RIPPLE_SHAPE_CIRCLE;
 #endif
-            kc_settings_save();
             break;
         default:
             kc_settings_reset();
+            return;
     }
+#ifdef RIPPLE_ENABLE
+    kc_settings_split_ripple();
+#endif
+    kc_settings_save();
 }
 
 // ---------------------------------------------------------------------------
@@ -167,100 +218,132 @@ void via_init_kb(void) {
     }
 }
 
-static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
-    switch (value_id) {
 #    ifdef RIPPLE_ENABLE
+// The effect a value ID addresses, or RIPPLE_EFFECT_COUNT if it is not a Ripple setting.
+static uint8_t kc_settings_ripple_effect(uint8_t value_id) {
+    switch (value_id & ~KC_VIA_RIPPLE_VALUE_MASK) {
+        case KC_VIA_RIPPLE_LINEAR:
+            return RIPPLE_LINEAR;
+        case KC_VIA_RIPPLE_ROUND:
+            return RIPPLE_ROUND;
+        default:
+            return RIPPLE_EFFECT_COUNT;
+    }
+}
+
+static bool kc_settings_set_ripple(uint8_t effect, uint8_t value_id, uint8_t *value) {
+    ripple_config_t *config = &ripple_configs[effect];
+    switch (value_id) {
         case id_ripple_background_brightness:
-            ripple_config.background_val = value[0];
+            config->background_val = value[0];
             break;
         case id_ripple_effect_brightness:
-            ripple_config.effect_val = value[0];
+            config->effect_val = value[0];
             break;
         case id_ripple_width:
-            ripple_config.width = value[0];
+            config->width = value[0];
             break;
         case id_ripple_colour_mode:
-            ripple_config.colour_mode = value[0] < RIPPLE_COLOUR_MODE_COUNT ? value[0] : RIPPLE_COLOUR_RANDOM;
+            config->colour_mode = value[0] < RIPPLE_COLOUR_MODE_COUNT ? value[0] : RIPPLE_COLOUR_RANDOM;
             break;
         case id_ripple_shape:
-            ripple_config.shape = value[0] < RIPPLE_SHAPE_COUNT ? value[0] : RIPPLE_SHAPE_CIRCLE;
+            config->shape = ripple_shape_belongs(effect, value[0]) ? value[0] : ripple_default_shape(effect);
             break;
         case id_ripple_colour:
-            ripple_config.hue = value[0];
-            ripple_config.sat = value[1];
+            config->hue = value[0];
+            config->sat = value[1];
             break;
         case id_ripple_delay:
-            ripple_config.delay = value[0] >= RIPPLE_DELAY_MAX / RIPPLE_DELAY_VIA_STEP ? RIPPLE_DELAY_MAX : value[0] * RIPPLE_DELAY_VIA_STEP;
+            config->delay = value[0] >= RIPPLE_DELAY_MAX / RIPPLE_DELAY_VIA_STEP ? RIPPLE_DELAY_MAX : value[0] * RIPPLE_DELAY_VIA_STEP;
             break;
         case id_ripple_outline:
-            ripple_config.outline = value[0];
+            config->outline = value[0];
             break;
         case id_ripple_outline_lead:
-            ripple_config.outline_lead = value[0] > RIPPLE_OUTLINE_WIDTH_MAX ? RIPPLE_OUTLINE_WIDTH_MAX : value[0];
+            config->outline_lead = value[0] > RIPPLE_OUTLINE_WIDTH_MAX ? RIPPLE_OUTLINE_WIDTH_MAX : value[0];
             break;
         case id_ripple_outline_trail:
-            ripple_config.outline_trail = value[0] > RIPPLE_OUTLINE_WIDTH_MAX ? RIPPLE_OUTLINE_WIDTH_MAX : value[0];
+            config->outline_trail = value[0] > RIPPLE_OUTLINE_WIDTH_MAX ? RIPPLE_OUTLINE_WIDTH_MAX : value[0];
             break;
-#    endif
-#    ifdef BACKLIGHT_TIMEOUT_ENABLE
-        case id_backlight_timeout:
-            backlight_timeout_min = value[0] >BACKLIGHT_TIMEOUT_MAX_MIN ? BACKLIGHT_TIMEOUT_MAX_MIN : value[0];
-            backlight_timeout_apply();
-            break;
-#    endif
         default:
             return false;
     }
-#    ifdef RIPPLE_ENABLE
-    ripple_config_sanitize();
-#    endif
+    ripple_config_sanitize(effect);
     return true;
 }
 
-static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
+static bool kc_settings_get_ripple(uint8_t effect, uint8_t value_id, uint8_t *value) {
+    const ripple_config_t *config = &ripple_configs[effect];
     switch (value_id) {
-#    ifdef RIPPLE_ENABLE
         case id_ripple_background_brightness:
-            value[0] = ripple_config.background_val;
+            value[0] = config->background_val;
             break;
         case id_ripple_effect_brightness:
-            value[0] = ripple_config.effect_val;
+            value[0] = config->effect_val;
             break;
         case id_ripple_width:
-            value[0] = ripple_config.width;
+            value[0] = config->width;
             break;
         case id_ripple_colour_mode:
-            value[0] = ripple_config.colour_mode;
+            value[0] = config->colour_mode;
             break;
         case id_ripple_shape:
-            value[0] = ripple_config.shape;
+            value[0] = config->shape;
             break;
         case id_ripple_colour:
-            value[0] = ripple_config.hue;
-            value[1] = ripple_config.sat;
+            value[0] = config->hue;
+            value[1] = config->sat;
             break;
         case id_ripple_delay:
-            value[0] = (ripple_config.delay + RIPPLE_DELAY_VIA_STEP / 2) / RIPPLE_DELAY_VIA_STEP;
+            value[0] = (config->delay + RIPPLE_DELAY_VIA_STEP / 2) / RIPPLE_DELAY_VIA_STEP;
             break;
         case id_ripple_outline:
-            value[0] = ripple_config.outline;
+            value[0] = config->outline;
             break;
         case id_ripple_outline_lead:
-            value[0] = ripple_config.outline_lead;
+            value[0] = config->outline_lead;
             break;
         case id_ripple_outline_trail:
-            value[0] = ripple_config.outline_trail;
+            value[0] = config->outline_trail;
             break;
-#    endif
-#    ifdef BACKLIGHT_TIMEOUT_ENABLE
-        case id_backlight_timeout:
-            value[0] = backlight_timeout_min;
-            break;
-#    endif
         default:
             return false;
     }
     return true;
+}
+#    endif
+
+static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
+#    ifdef RIPPLE_ENABLE
+    const uint8_t effect = kc_settings_ripple_effect(value_id);
+    if (effect < RIPPLE_EFFECT_COUNT) return kc_settings_set_ripple(effect, value_id & KC_VIA_RIPPLE_VALUE_MASK, value);
+#    endif
+    switch (value_id) {
+#    ifdef BACKLIGHT_TIMEOUT_ENABLE
+        case id_backlight_timeout:
+            backlight_timeout_min = value[0] > BACKLIGHT_TIMEOUT_MAX_MIN ? BACKLIGHT_TIMEOUT_MAX_MIN : value[0];
+            backlight_timeout_apply();
+            return true;
+#    endif
+        default:
+            return false;
+    }
+}
+
+static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
+#    ifdef RIPPLE_ENABLE
+    const uint8_t effect = kc_settings_ripple_effect(value_id);
+    if (effect < RIPPLE_EFFECT_COUNT) return kc_settings_get_ripple(effect, value_id & KC_VIA_RIPPLE_VALUE_MASK, value);
+#    endif
+    switch (value_id) {
+#    ifdef BACKLIGHT_TIMEOUT_ENABLE
+        case id_backlight_timeout:
+            value[0] = backlight_timeout_min;
+            return true;
+#    endif
+        default:
+            return false;
+    }
 }
 
 // VIA sends: data = [ command_id, channel_id, value_id, value_data... ]
