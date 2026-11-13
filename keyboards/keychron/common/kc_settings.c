@@ -21,17 +21,18 @@
 #    include "via.h"
 #endif
 
-#define KC_SETTINGS_VERSION 0xC2
-// The version before the wave outline was added: Ripple took 7 bytes and the timeout followed it.
-#define KC_SETTINGS_VERSION_C1 0xC1
+#define KC_SETTINGS_VERSION 0xC3
+// Earlier versions: Ripple had fewer settings, and the timeout followed right after them.
+#define KC_SETTINGS_VERSION_C1 0xC1 // before the wave outline
 #define KC_C1_RIPPLE_SIZE 7
-#define KC_C1_OFFSET_TIMEOUT 9
+#define KC_SETTINGS_VERSION_C2 0xC2 // before the outline width
+#define KC_C2_RIPPLE_SIZE 8
 
 enum {
     KC_OFFSET_MARK    = 0,
     KC_OFFSET_VERSION = 1,
-    KC_OFFSET_RIPPLE  = 2, // 8 bytes
-    KC_OFFSET_TIMEOUT = 10,
+    KC_OFFSET_RIPPLE  = 2, // 9 bytes
+    KC_OFFSET_TIMEOUT = 11,
 };
 
 #ifdef RIPPLE_ENABLE
@@ -92,9 +93,13 @@ void kc_settings_init(void) {
         case KC_SETTINGS_VERSION:
             kc_settings_load(KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, KC_OFFSET_TIMEOUT);
             break;
+        // Carry the settings of an earlier version over to the current layout.
         case KC_SETTINGS_VERSION_C1:
-            // Carry the settings over to the current layout.
-            kc_settings_load(KC_C1_RIPPLE_SIZE, KC_C1_OFFSET_TIMEOUT);
+            kc_settings_load(KC_C1_RIPPLE_SIZE, KC_OFFSET_RIPPLE + KC_C1_RIPPLE_SIZE);
+            kc_settings_save();
+            break;
+        case KC_SETTINGS_VERSION_C2:
+            kc_settings_load(KC_C2_RIPPLE_SIZE, KC_OFFSET_RIPPLE + KC_C2_RIPPLE_SIZE);
             kc_settings_save();
             break;
         default:
@@ -178,6 +183,9 @@ static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
         case id_ripple_outline:
             ripple_config.outline = value[0];
             break;
+        case id_ripple_outline_width:
+            ripple_config.outline_width = value[0];
+            break;
 #    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE
         case id_backlight_timeout:
@@ -218,6 +226,9 @@ static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
             break;
         case id_ripple_outline:
             value[0] = ripple_config.outline;
+            break;
+        case id_ripple_outline_width:
+            value[0] = ripple_config.outline_width;
             break;
 #    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE

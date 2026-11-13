@@ -20,6 +20,8 @@ enum ripple_colour_mode {
 #define RIPPLE_WIDTH_MIN 1
 #define RIPPLE_WIDTH_MAX 4
 #define RIPPLE_DELAY_MAX 100 // x10 ms, so one second
+#define RIPPLE_OUTLINE_WIDTH_MIN 1
+#define RIPPLE_OUTLINE_WIDTH_MAX 4
 
 // Stored as is (see kc_settings.c): one-byte fields only, new ones are added at the end.
 typedef struct {
@@ -31,9 +33,10 @@ typedef struct {
     uint8_t sat;
     uint8_t delay;          // minimum time between two waves, in units of 10 ms
     uint8_t outline;        // how dark the rim around a wave is: 0 = no rim, 255 = keys in the rim are off
+    uint8_t outline_width;  // width of the rim on each side of the wave in keys, RIPPLE_OUTLINE_WIDTH_MIN..MAX
 } ripple_config_t;
 
-_Static_assert(sizeof(ripple_config_t) == 8, "ripple_config_t is stored as 8 bytes");
+_Static_assert(sizeof(ripple_config_t) == 9, "ripple_config_t is stored as 9 bytes");
 
 extern ripple_config_t ripple_config;
 

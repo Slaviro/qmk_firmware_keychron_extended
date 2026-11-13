@@ -12,10 +12,13 @@
 // minimum time between two waves and the outline. The usual brightness
 // setting scales both brightnesses.
 //
-// The outline is a dark rim one key wide on both sides of the band. A band
-// has the same brightness as a coloured background and differs from it only
-// in hue, which is hard to see in a lit room; the rim makes the band stand
-// out by brightness whatever the two colours are.
+// The outline is a dark rim on both sides of the band. A band has the same
+// brightness as a coloured background and differs from it only in hue, which
+// is hard to see in a lit room; the rim makes the band stand out by
+// brightness whatever the two colours are. The rim has to be wide: the
+// lighting is redrawn every 16 ms at best, and at the middle speed a band
+// crosses a key in about 30 ms, so a rim one key wide keeps a key dark for
+// one or two frames, which the eye does not register as dark at all.
 
 #include "quantum.h"
 #include "rgb_matrix.h"
@@ -69,6 +72,7 @@ void ripple_config_defaults(void) {
     ripple_config.sat            = 255;
     ripple_config.delay          = 0;
     ripple_config.outline        = 255;
+    ripple_config.outline_width  = 3;
 }
 
 void ripple_config_sanitize(void) {
@@ -76,6 +80,8 @@ void ripple_config_sanitize(void) {
     if (ripple_config.width > RIPPLE_WIDTH_MAX) ripple_config.width = RIPPLE_WIDTH_MAX;
     if (ripple_config.colour_mode >= RIPPLE_COLOUR_MODE_COUNT) ripple_config.colour_mode = RIPPLE_COLOUR_RANDOM;
     if (ripple_config.delay > RIPPLE_DELAY_MAX) ripple_config.delay = RIPPLE_DELAY_MAX;
+    if (ripple_config.outline_width < RIPPLE_OUTLINE_WIDTH_MIN) ripple_config.outline_width = RIPPLE_OUTLINE_WIDTH_MIN;
+    if (ripple_config.outline_width > RIPPLE_OUTLINE_WIDTH_MAX) ripple_config.outline_width = RIPPLE_OUTLINE_WIDTH_MAX;
 }
 
 typedef struct {
@@ -219,11 +225,13 @@ bool ripple_effect(effect_params_t* params) {
     const uint8_t pitch_x2   = ripple_key_pitch_x2();
     const int16_t half_width = (int16_t)ripple_config.width * pitch_x2 / 4 > 2 ? (int16_t)ripple_config.width * pitch_x2 / 4 : 2;
     const int16_t edge       = half_width / 2 > 2 ? half_width / 2 : 2;
-    // Outline: one key on each side of the band. Its inner half is dimmed in full, across the
-    // outer half the dimming eases off, so a key the band has left comes back gradually.
+    // Outline: a rim on each side of the band. Its inner part is dimmed in full; across the outer
+    // part (half the rim, one key at most) the dimming eases off, so a key the band has left
+    // comes back gradually.
     const uint8_t outline  = ripple_config.outline;
-    const int16_t rim      = outline ? pitch_x2 / 2 : 0;
-    const int16_t rim_core = rim / 2;
+    const int16_t rim      = outline ? (int16_t)ripple_config.outline_width * (pitch_x2 / 2) : 0;
+    const int16_t rim_ramp = rim / 2 < pitch_x2 / 2 ? rim / 2 : pitch_x2 / 2;
+    const int16_t rim_core = rim - rim_ramp;
     const int16_t extent   = half_width + rim; // from the band's centre line to the end of its outline
 
     // Brightness: the usual brightness setting scales both the background and the wave.
@@ -282,7 +290,7 @@ bool ripple_effect(effect_params_t* params) {
             if (outline) {
                 // Dim what lies under the band and its outline; the band's soft edge then fades
                 // into that instead of into the full background.
-                uint8_t dark = beyond <= rim_core ? outline : (uint16_t)outline * (rim - beyond) / (rim - rim_core);
+                uint8_t dark = beyond <= rim_core ? outline : (uint16_t)outline * (rim - beyond) / rim_ramp;
                 rgb.r        = ripple_dim(rgb.r, dark);
                 rgb.g        = ripple_dim(rgb.g, dark);
                 rgb.b        = ripple_dim(rgb.b, dark);
