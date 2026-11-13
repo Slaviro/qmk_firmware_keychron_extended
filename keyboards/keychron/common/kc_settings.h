@@ -27,6 +27,9 @@ enum kc_settings_via_value {
     id_ripple_outline_width         = 9,
 };
 
+// VIA edits the delay between waves in steps of 50 ms; it is stored in units of 10 ms.
+#define RIPPLE_DELAY_VIA_STEP 5
+
 #define BACKLIGHT_TIMEOUT_DEFAULT_MIN 20
 #define BACKLIGHT_TIMEOUT_MAX_MIN 60
 

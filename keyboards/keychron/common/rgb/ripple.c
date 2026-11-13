@@ -33,13 +33,14 @@ rgb_t rgb_matrix_hsv_to_rgb(hsv_t hsv);
 #endif
 
 // Band speed in thousandths of a key per second at speed 0 and at speed 255.
-// The middle of the range (speed 127) matches the Logitech "ripple key press" effect, which was
-// measured from video at about 31 keys per second with a band about three keys wide.
+// The Logitech "ripple key press" effect, measured from video, travels at about 31 keys per
+// second with a band about three keys wide; that is speed 213 here. Faster than about 36 keys
+// per second the waves are seen only as flicker, so the scale ends there.
 #ifndef RIPPLE_SPEED_MIN
 #    define RIPPLE_SPEED_MIN 5600
 #endif
 #ifndef RIPPLE_SPEED_MAX
-#    define RIPPLE_SPEED_MAX 57000
+#    define RIPPLE_SPEED_MAX 36000
 #endif
 // A new band's random hue is kept at least this far from the previous band's hue, so
 // neighbouring bands stay distinguishable. The hue circle has 256 steps.

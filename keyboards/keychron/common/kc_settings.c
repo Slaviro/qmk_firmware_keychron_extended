@@ -178,7 +178,7 @@ static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
             ripple_config.sat = value[1];
             break;
         case id_ripple_delay:
-            ripple_config.delay = value[0];
+            ripple_config.delay = value[0] >= RIPPLE_DELAY_MAX / RIPPLE_DELAY_VIA_STEP ? RIPPLE_DELAY_MAX : value[0] * RIPPLE_DELAY_VIA_STEP;
             break;
         case id_ripple_outline:
             ripple_config.outline = value[0];
@@ -222,7 +222,7 @@ static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
             value[1] = ripple_config.sat;
             break;
         case id_ripple_delay:
-            value[0] = ripple_config.delay;
+            value[0] = (ripple_config.delay + RIPPLE_DELAY_VIA_STEP / 2) / RIPPLE_DELAY_VIA_STEP;
             break;
         case id_ripple_outline:
             value[0] = ripple_config.outline;
