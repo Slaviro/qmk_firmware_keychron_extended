@@ -23,6 +23,7 @@ enum kc_settings_via_value {
     id_ripple_colour                = 5,
     id_ripple_delay                 = 6,
     id_backlight_timeout            = 7,
+    id_ripple_outline               = 8,
 };
 
 #define BACKLIGHT_TIMEOUT_DEFAULT_MIN 20

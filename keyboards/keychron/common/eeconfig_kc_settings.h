@@ -9,7 +9,7 @@
 // Stored layout, at EECONFIG_BASE_KC_SETTINGS:
 //   0      storage layout marker (see via_init_kb() in kc_settings.c)
 //   1      version of this block
-//   2..8   ripple_config_t
-//   9      backlight idle timeout in minutes, 0 = never
-//   10..11 spare
+//   2..9   ripple_config_t
+//   10     backlight idle timeout in minutes, 0 = never
+//   11     spare
 #define EECONFIG_SIZE_KC_SETTINGS 12

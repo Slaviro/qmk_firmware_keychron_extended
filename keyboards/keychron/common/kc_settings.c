@@ -21,14 +21,22 @@
 #    include "via.h"
 #endif
 
-#define KC_SETTINGS_VERSION 0xC1
+#define KC_SETTINGS_VERSION 0xC2
+// The version before the wave outline was added: Ripple took 7 bytes and the timeout followed it.
+#define KC_SETTINGS_VERSION_C1 0xC1
+#define KC_C1_RIPPLE_SIZE 7
+#define KC_C1_OFFSET_TIMEOUT 9
 
 enum {
     KC_OFFSET_MARK    = 0,
     KC_OFFSET_VERSION = 1,
-    KC_OFFSET_RIPPLE  = 2,
-    KC_OFFSET_TIMEOUT = 9,
+    KC_OFFSET_RIPPLE  = 2, // 8 bytes
+    KC_OFFSET_TIMEOUT = 10,
 };
+
+#ifdef RIPPLE_ENABLE
+_Static_assert(sizeof(ripple_config_t) == KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, "ripple_config_t must fit its place in the stored layout");
+#endif
 
 #define KC_SETTINGS_ADDR(offset) ((uint8_t *)(uintptr_t)(EECONFIG_BASE_KC_SETTINGS + (offset)))
 
@@ -64,19 +72,34 @@ void kc_settings_reset(void) {
     kc_settings_save();
 }
 
-void kc_settings_init(void) {
-    if (eeprom_read_byte(KC_SETTINGS_ADDR(KC_OFFSET_VERSION)) != KC_SETTINGS_VERSION) {
-        kc_settings_reset();
-        return;
-    }
+// Settings that the stored version does not have keep their defaults.
+static void kc_settings_load(uint8_t ripple_size, uint8_t timeout_offset) {
+    (void)ripple_size;
+    (void)timeout_offset;
+    kc_settings_defaults();
 #ifdef RIPPLE_ENABLE
-    eeprom_read_block(&ripple_config, KC_SETTINGS_ADDR(KC_OFFSET_RIPPLE), sizeof(ripple_config));
+    eeprom_read_block(&ripple_config, KC_SETTINGS_ADDR(KC_OFFSET_RIPPLE), ripple_size);
     ripple_config_sanitize();
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
-    backlight_timeout_min = eeprom_read_byte(KC_SETTINGS_ADDR(KC_OFFSET_TIMEOUT));
+    backlight_timeout_min = eeprom_read_byte(KC_SETTINGS_ADDR(timeout_offset));
     if (backlight_timeout_min > BACKLIGHT_TIMEOUT_MAX_MIN) backlight_timeout_min = BACKLIGHT_TIMEOUT_MAX_MIN;
 #endif
+}
+
+void kc_settings_init(void) {
+    switch (eeprom_read_byte(KC_SETTINGS_ADDR(KC_OFFSET_VERSION))) {
+        case KC_SETTINGS_VERSION:
+            kc_settings_load(KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, KC_OFFSET_TIMEOUT);
+            break;
+        case KC_SETTINGS_VERSION_C1:
+            // Carry the settings over to the current layout.
+            kc_settings_load(KC_C1_RIPPLE_SIZE, KC_C1_OFFSET_TIMEOUT);
+            kc_settings_save();
+            break;
+        default:
+            kc_settings_reset();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -152,10 +175,13 @@ static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
         case id_ripple_delay:
             ripple_config.delay = value[0];
             break;
+        case id_ripple_outline:
+            ripple_config.outline = value[0];
+            break;
 #    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE
         case id_backlight_timeout:
-            backlight_timeout_min = value[0] > BACKLIGHT_TIMEOUT_MAX_MIN ? BACKLIGHT_TIMEOUT_MAX_MIN : value[0];
+            backlight_timeout_min = value[0] >BACKLIGHT_TIMEOUT_MAX_MIN ? BACKLIGHT_TIMEOUT_MAX_MIN : value[0];
             backlight_timeout_apply();
             break;
 #    endif
@@ -189,6 +215,9 @@ static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
             break;
         case id_ripple_delay:
             value[0] = ripple_config.delay;
+            break;
+        case id_ripple_outline:
+            value[0] = ripple_config.outline;
             break;
 #    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE

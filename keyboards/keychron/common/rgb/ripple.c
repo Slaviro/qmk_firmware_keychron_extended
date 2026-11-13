@@ -8,9 +8,14 @@
 //
 // Background colour is the usual hue/saturation setting; speed sets how fast
 // the band travels. Everything else comes from ripple_config: background and
-// wave brightness, wave width, wave colour (fixed, random or rainbow) and the
-// minimum time between two waves. The usual brightness setting scales both
-// brightnesses.
+// wave brightness, wave width, wave colour (fixed, random or rainbow), the
+// minimum time between two waves and the outline. The usual brightness
+// setting scales both brightnesses.
+//
+// The outline is a dark rim one key wide on both sides of the band. A band
+// has the same brightness as a coloured background and differs from it only
+// in hue, which is hard to see in a lit room; the rim makes the band stand
+// out by brightness whatever the two colours are.
 
 #include "quantum.h"
 #include "rgb_matrix.h"
@@ -33,11 +38,17 @@ rgb_t rgb_matrix_hsv_to_rgb(hsv_t hsv);
 #ifndef RIPPLE_SPEED_MAX
 #    define RIPPLE_SPEED_MAX 57000
 #endif
-// A new band's random hue is kept at least this far from the previous band's hue and from
-// the background hue, so neighbouring bands and the background stay distinguishable.
+// A new band's random hue is kept at least this far from the previous band's hue, so
+// neighbouring bands stay distinguishable. The hue circle has 256 steps.
 #ifndef RIPPLE_HUE_MIN_DISTANCE
 #    define RIPPLE_HUE_MIN_DISTANCE 28
 #endif
+// ...and at least this far from the hue of a coloured background: a quarter of the circle,
+// so a random band comes from the half of the circle opposite the background.
+#ifndef RIPPLE_HUE_BACKGROUND_DISTANCE
+#    define RIPPLE_HUE_BACKGROUND_DISTANCE 64
+#endif
+_Static_assert(RIPPLE_HUE_BACKGROUND_DISTANCE >= 1 && RIPPLE_HUE_BACKGROUND_DISTANCE <= 127, "RIPPLE_HUE_BACKGROUND_DISTANCE must leave some of the hue circle");
 // Number of bands that can be on the keyboard at once; the oldest is dropped beyond that.
 #ifndef RIPPLE_MAX_RINGS
 #    define RIPPLE_MAX_RINGS 32
@@ -57,6 +68,7 @@ void ripple_config_defaults(void) {
     ripple_config.hue            = 0;
     ripple_config.sat            = 255;
     ripple_config.delay          = 0;
+    ripple_config.outline        = 255;
 }
 
 void ripple_config_sanitize(void) {
@@ -137,12 +149,16 @@ static inline uint8_t ripple_hue_distance(uint8_t a, uint8_t b) {
 
 // One random colour per band.
 static uint8_t ripple_pick_hue(void) {
-    uint8_t hue = random8();
+    // A white or dark background does not limit the choice.
+    const bool coloured_background = rgb_matrix_config.hsv.s > 64 && ripple_config.background_val > 0;
+    uint8_t    hue                 = 0;
     for (uint8_t attempt = 0; attempt < 8; attempt++) {
-        bool near_previous   = ripple_have_ring && ripple_hue_distance(hue, ripple_hue) < RIPPLE_HUE_MIN_DISTANCE;
-        bool near_background = rgb_matrix_config.hsv.s > 64 && ripple_config.background_val > 0 && ripple_hue_distance(hue, rgb_matrix_config.hsv.h) < RIPPLE_HUE_MIN_DISTANCE;
-        if (!near_previous && !near_background) break;
-        hue = random8();
+        if (coloured_background) {
+            hue = rgb_matrix_config.hsv.h + RIPPLE_HUE_BACKGROUND_DISTANCE + random8_max(256 - 2 * RIPPLE_HUE_BACKGROUND_DISTANCE + 1);
+        } else {
+            hue = random8();
+        }
+        if (!ripple_have_ring || ripple_hue_distance(hue, ripple_hue) >= RIPPLE_HUE_MIN_DISTANCE) break;
     }
     return hue;
 }
@@ -182,6 +198,10 @@ static inline uint8_t ripple_mix(uint8_t from, uint8_t to, uint8_t amount) {
     return from + (((int16_t)to - (int16_t)from) * amount) / 255;
 }
 
+static inline uint8_t ripple_dim(uint8_t value, uint8_t dark) {
+    return (uint16_t)value * (255 - dark) / 255;
+}
+
 bool ripple_effect(effect_params_t* params) {
     RGB_MATRIX_USE_LIMITS(led_min, led_max);
 
@@ -199,6 +219,12 @@ bool ripple_effect(effect_params_t* params) {
     const uint8_t pitch_x2   = ripple_key_pitch_x2();
     const int16_t half_width = (int16_t)ripple_config.width * pitch_x2 / 4 > 2 ? (int16_t)ripple_config.width * pitch_x2 / 4 : 2;
     const int16_t edge       = half_width / 2 > 2 ? half_width / 2 : 2;
+    // Outline: one key on each side of the band. Its inner half is dimmed in full, across the
+    // outer half the dimming eases off, so a key the band has left comes back gradually.
+    const uint8_t outline  = ripple_config.outline;
+    const int16_t rim      = outline ? pitch_x2 / 2 : 0;
+    const int16_t rim_core = rim / 2;
+    const int16_t extent   = half_width + rim; // from the band's centre line to the end of its outline
 
     // Brightness: the usual brightness setting scales both the background and the wave.
     const uint8_t master     = rgb_matrix_config.hsv.v;
@@ -212,14 +238,15 @@ bool ripple_effect(effect_params_t* params) {
 
     // Radius of every band for this frame, and its colour where that is the same for the whole band.
     int16_t radius[RIPPLE_MAX_RINGS] = {0};
-    // Squared inner and outer radius of each band, so most LEDs are rejected without a square root.
+    // Squared inner and outer radius of each band with its outline, so most LEDs are rejected
+    // without a square root.
     int32_t inner2[RIPPLE_MAX_RINGS] = {0};
     int32_t outer2[RIPPLE_MAX_RINGS] = {0};
     rgb_t   colour[RIPPLE_MAX_RINGS];
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) {
         if (!ripple_rings[r].active) continue;
         uint32_t travel = (now - ripple_rings[r].start) * velocity / 1024;
-        if (travel > (uint32_t)ripple_rings[r].reach + half_width) {
+        if (travel > (uint32_t)ripple_rings[r].reach + extent) {
             ripple_rings[r].active = false;
             continue;
         }
@@ -229,8 +256,8 @@ bool ripple_effect(effect_params_t* params) {
         } else {
             colour[r] = rgb_matrix_hsv_to_rgb((hsv_t){ripple_rings[r].hue, 255, wave_val});
         }
-        int32_t inner = (int32_t)travel - half_width;
-        int32_t outer = (int32_t)travel + half_width;
+        int32_t inner = (int32_t)travel - extent;
+        int32_t outer = (int32_t)travel + extent;
         inner2[r]     = inner > 0 ? inner * inner : -1;
         outer2[r]     = outer * outer;
     }
@@ -240,7 +267,7 @@ bool ripple_effect(effect_params_t* params) {
 
         rgb_t rgb = background;
 
-        // Paint the bands oldest first, so a newer band lies on top of an older one.
+        // Paint the bands oldest first, so a newer band and its outline lie on top of an older one.
         for (uint8_t n = 0; n < RIPPLE_MAX_RINGS; n++) {
             const uint8_t r = (ripple_next + n) % RIPPLE_MAX_RINGS;
             if (!ripple_rings[r].active) continue;
@@ -249,8 +276,19 @@ bool ripple_effect(effect_params_t* params) {
             int32_t dist2 = dx * dx + dy * dy;
             if (dist2 <= inner2[r] || dist2 >= outer2[r]) continue;
             int16_t offset = (int16_t)sqrt16(dist2) - radius[r]; // negative behind the band's centre line
-            int16_t inside = half_width - (offset < 0 ? -offset : offset);
-            if (inside <= 0) continue;
+            int16_t beyond = (offset < 0 ? -offset : offset) - half_width; // negative in the band, positive in its outline
+            if (beyond >= rim) continue;
+
+            if (outline) {
+                // Dim what lies under the band and its outline; the band's soft edge then fades
+                // into that instead of into the full background.
+                uint8_t dark = beyond <= rim_core ? outline : (uint16_t)outline * (rim - beyond) / (rim - rim_core);
+                rgb.r        = ripple_dim(rgb.r, dark);
+                rgb.g        = ripple_dim(rgb.g, dark);
+                rgb.b        = ripple_dim(rgb.b, dark);
+            }
+            if (beyond >= 0) continue;
+            int16_t inside = -beyond;
 
             rgb_t band = colour[r];
             if (mode == RIPPLE_COLOUR_RAINBOW) {
