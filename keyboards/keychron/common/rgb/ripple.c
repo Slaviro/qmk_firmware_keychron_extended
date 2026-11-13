@@ -9,8 +9,9 @@
 // Background colour is the usual hue/saturation setting; speed sets how fast
 // the band travels. Everything else comes from ripple_config: background and
 // wave brightness, wave width, wave colour (fixed, random or rainbow), the
-// minimum time between two waves and the outline. The usual brightness
-// setting scales both brightnesses.
+// minimum time between two waves and the outline. With an outline, a wave
+// also waits for the previous one to move out of its way (see min_interval).
+// The usual brightness setting scales both brightnesses.
 //
 // The outline is a dark rim on both sides of the band. A band has the same
 // brightness as a coloured background and differs from it only in hue, which
@@ -174,10 +175,9 @@ static uint8_t ripple_pick_hue(void) {
     return hue;
 }
 
-// Start bands for key presses that arrived since the previous frame.
-static void ripple_collect(uint32_t now) {
-    const uint32_t min_interval = (uint32_t)ripple_config.delay * 10;
-
+// Start bands for key presses that arrived since the previous frame, at least min_interval
+// milliseconds apart.
+static void ripple_collect(uint32_t now, uint32_t min_interval) {
     for (uint8_t j = 0; j < g_last_hit_tracker.count; j++) {
         uint16_t tick = g_last_hit_tracker.tick[j];
         // Old entries can linger in the tracker with a stale tick; only fresh presses start bands.
@@ -221,10 +221,6 @@ bool ripple_effect(effect_params_t* params) {
         // Effect just selected, or the timer restarted (wake from sleep): forget everything.
         ripple_reset(now);
     }
-    if (params->iter == 0) {
-        ripple_collect(now);
-        ripple_last_frame = now;
-    }
 
     // Band geometry from the settings. The outer half of each side is a soft edge.
     const uint8_t pitch_x2   = ripple_key_pitch_x2();
@@ -248,6 +244,19 @@ bool ripple_effect(effect_params_t* params) {
     // Speed in thousandths of a key per second, converted to 1/1024 coordinate unit per millisecond.
     const uint32_t keys_speed = RIPPLE_SPEED_MIN + (uint32_t)rgb_matrix_config.speed * (RIPPLE_SPEED_MAX - RIPPLE_SPEED_MIN) / 255;
     const uint32_t velocity   = keys_speed * pitch_x2 / 2 * 1024 / 1000000;
+
+    // Shortest time between two waves: the delay setting and, with an outline, the time a band
+    // takes to move away by its own width plus the outline. Two waves from one key then never
+    // touch, and the gap between them is as dark and as wide as the outline.
+    uint32_t min_interval = (uint32_t)ripple_config.delay * 10;
+    if (outline) {
+        const uint32_t clearance = (uint32_t)(2 * half_width + rim) * 1024 / velocity + 1;
+        if (clearance > min_interval) min_interval = clearance;
+    }
+    if (params->iter == 0) {
+        ripple_collect(now, min_interval);
+        ripple_last_frame = now;
+    }
 
     // Radius of every band for this frame, and its colour where that is the same for the whole band.
     int16_t radius[RIPPLE_MAX_RINGS] = {0};
