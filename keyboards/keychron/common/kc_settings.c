@@ -180,7 +180,10 @@ static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
             ripple_config.width = value[0];
             break;
         case id_ripple_colour_mode:
-            ripple_config.colour_mode = value[0];
+            ripple_config.colour_mode = value[0] < RIPPLE_COLOUR_MODE_COUNT ? value[0] : RIPPLE_COLOUR_RANDOM;
+            break;
+        case id_ripple_shape:
+            ripple_config.shape = value[0] < RIPPLE_SHAPE_COUNT ? value[0] : RIPPLE_SHAPE_CIRCLE;
             break;
         case id_ripple_colour:
             ripple_config.hue = value[0];
@@ -228,6 +231,9 @@ static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
             break;
         case id_ripple_colour_mode:
             value[0] = ripple_config.colour_mode;
+            break;
+        case id_ripple_shape:
+            value[0] = ripple_config.shape;
             break;
         case id_ripple_colour:
             value[0] = ripple_config.hue;

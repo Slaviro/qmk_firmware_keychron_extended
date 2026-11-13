@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Ripple: all keys glow in the background colour, and every key press sends a
-// band outwards from that key. The band keeps its full colour all the way to
+// band outwards from that key. The band is a circle by default; other shapes
+// (square, diamond, cross, columns, rows) only change how the distance from
+// the pressed key is measured. The band keeps its full colour all the way to
 // the edge of the keyboard and has soft leading and trailing edges, so a key
 // brightens and fades instead of switching.
 //
@@ -75,6 +77,7 @@ void ripple_config_defaults(void) {
     ripple_config.effect_val     = 255;
     ripple_config.width          = 3;
     ripple_config.colour_mode    = RIPPLE_COLOUR_RANDOM;
+    ripple_config.shape          = RIPPLE_SHAPE_CIRCLE;
     ripple_config.hue            = 0;
     ripple_config.sat            = 255;
     ripple_config.delay          = 0;
@@ -87,6 +90,7 @@ void ripple_config_sanitize(void) {
     if (ripple_config.width < RIPPLE_WIDTH_MIN) ripple_config.width = RIPPLE_WIDTH_MIN;
     if (ripple_config.width > RIPPLE_WIDTH_MAX) ripple_config.width = RIPPLE_WIDTH_MAX;
     if (ripple_config.colour_mode >= RIPPLE_COLOUR_MODE_COUNT) ripple_config.colour_mode = RIPPLE_COLOUR_RANDOM;
+    if (ripple_config.shape >= RIPPLE_SHAPE_COUNT) ripple_config.shape = RIPPLE_SHAPE_CIRCLE;
     if (ripple_config.delay > RIPPLE_DELAY_MAX) ripple_config.delay = RIPPLE_DELAY_MAX;
     if (ripple_config.outline_lead > RIPPLE_OUTLINE_WIDTH_MAX) ripple_config.outline_lead = RIPPLE_OUTLINE_WIDTH_MAX;
     if (ripple_config.outline_trail > RIPPLE_OUTLINE_WIDTH_MAX) ripple_config.outline_trail = RIPPLE_OUTLINE_WIDTH_MAX;
@@ -96,8 +100,7 @@ typedef struct {
     uint32_t start; // g_rgb_timer value when the band was started
     uint8_t  x;
     uint8_t  y;
-    uint8_t  hue;   // random hue for RIPPLE_COLOUR_RANDOM, rainbow offset for RIPPLE_COLOUR_RAINBOW
-    uint8_t  reach; // distance from the origin to the farthest corner of the keyboard
+    uint8_t  hue; // random hue for RIPPLE_COLOUR_RANDOM, rainbow offset for RIPPLE_COLOUR_RAINBOW
     bool     active;
 } ripple_ring_t;
 
@@ -106,6 +109,7 @@ static uint8_t       ripple_next       = 0; // slot the next band goes into; als
 static uint8_t       ripple_hue        = 0;
 static uint32_t      ripple_last_start = 0;
 static uint32_t      ripple_last_seen  = 0; // press time of the newest key press already handled
+static uint8_t       ripple_seen_count = 0; // number of presses handled that share that press time
 static uint32_t      ripple_last_frame = 0;
 static bool          ripple_have_ring  = false;
 
@@ -152,6 +156,7 @@ static uint8_t ripple_key_pitch_x2(void) {
 static void ripple_reset(uint32_t now) {
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) ripple_rings[r].active = false;
     ripple_last_seen  = now;
+    ripple_seen_count = 0;
     ripple_have_ring  = false;
     ripple_last_frame = now;
 }
@@ -178,15 +183,23 @@ static uint8_t ripple_pick_hue(void) {
 }
 
 // Start bands for key presses that arrived since the previous frame, at least min_interval
-// milliseconds apart.
+// milliseconds apart. The tracker counts a press from the frame before it, so presses made
+// between the same two frames share a press time; they are told apart by their number.
 static void ripple_collect(uint32_t now, uint32_t min_interval) {
+    uint8_t at_last_seen = 0;
     for (uint8_t j = 0; j < g_last_hit_tracker.count; j++) {
         uint16_t tick = g_last_hit_tracker.tick[j];
         // Old entries can linger in the tracker with a stale tick; only fresh presses start bands.
         if (tick > 250 || tick > now) continue;
         uint32_t pressed_at = now - tick;
-        if (pressed_at <= ripple_last_seen) continue;
-        ripple_last_seen = pressed_at;
+        if (pressed_at < ripple_last_seen) continue;
+        if (pressed_at == ripple_last_seen) {
+            if (++at_last_seen <= ripple_seen_count) continue;
+            ripple_seen_count = at_last_seen;
+        } else {
+            ripple_last_seen  = pressed_at;
+            ripple_seen_count = at_last_seen = 1;
+        }
 
         if (min_interval && ripple_have_ring && pressed_at - ripple_last_start < min_interval) continue;
 
@@ -197,13 +210,49 @@ static void ripple_collect(uint32_t now, uint32_t min_interval) {
         ring->y             = g_last_hit_tracker.y[j];
         ring->hue           = ripple_pick_hue();
         ripple_hue          = ring->hue;
-        // LED coordinates span 0..224 by 0..64; the band is done once it has passed the farthest corner.
-        int16_t far_x = ring->x > 112 ? ring->x : 224 - ring->x;
-        int16_t far_y = ring->y > 32 ? ring->y : 64 - ring->y;
-        ring->reach   = sqrt16(far_x * far_x + far_y * far_y);
-        ring->active  = true;
+        ring->active        = true;
         ripple_last_start = pressed_at;
         ripple_have_ring  = true;
+    }
+}
+
+// Distance of a point from the pressed key for the shapes other than the circle, or -1 where
+// the shape does not reach: the cross covers only a lane along the key's row and its column.
+static inline int16_t ripple_distance(uint8_t shape, int16_t dx, int16_t dy, int16_t lane) {
+    const int16_t ax = dx < 0 ? -dx : dx;
+    const int16_t ay = dy < 0 ? -dy : dy;
+    switch (shape) {
+        case RIPPLE_SHAPE_SQUARE:
+            return ax > ay ? ax : ay;
+        case RIPPLE_SHAPE_DIAMOND:
+            return ax + ay;
+        case RIPPLE_SHAPE_CROSS:
+            if (ay <= lane) return ax;
+            if (ax <= lane) return ay;
+            return -1;
+        case RIPPLE_SHAPE_COLUMNS:
+            return ax;
+        default: // RIPPLE_SHAPE_ROWS
+            return ay;
+    }
+}
+
+// Distance from the pressed key at which a band has passed every LED. LED coordinates span
+// 0..224 by 0..64.
+static uint16_t ripple_reach(uint8_t shape, uint8_t x, uint8_t y) {
+    const int16_t far_x = x > 112 ? x : 224 - x;
+    const int16_t far_y = y > 32 ? y : 64 - y;
+    switch (shape) {
+        case RIPPLE_SHAPE_CIRCLE:
+            return sqrt16(far_x * far_x + far_y * far_y);
+        case RIPPLE_SHAPE_DIAMOND:
+            return far_x + far_y;
+        case RIPPLE_SHAPE_COLUMNS:
+            return far_x;
+        case RIPPLE_SHAPE_ROWS:
+            return far_y;
+        default: // square and cross
+            return far_x > far_y ? far_x : far_y;
     }
 }
 
@@ -247,6 +296,8 @@ bool ripple_effect(effect_params_t* params) {
     const uint8_t wave_val   = scale8(ripple_config.effect_val, master);
     const rgb_t   background = rgb_matrix_hsv_to_rgb((hsv_t){rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s, scale8(ripple_config.background_val, master)});
     const uint8_t mode       = ripple_config.colour_mode;
+    const uint8_t shape      = ripple_config.shape;
+    const int16_t lane       = pitch_x2 / 4 + 1; // half a key and a little, for the cross
 
     // Speed in thousandths of a key per second, converted to 1/1024 coordinate unit per millisecond.
     const uint32_t keys_speed = RIPPLE_SPEED_MIN + (uint32_t)rgb_matrix_config.speed * (RIPPLE_SPEED_MAX - RIPPLE_SPEED_MIN) / 255;
@@ -267,15 +318,15 @@ bool ripple_effect(effect_params_t* params) {
 
     // Radius of every band for this frame, and its colour where that is the same for the whole band.
     int16_t radius[RIPPLE_MAX_RINGS] = {0};
-    // Squared inner and outer radius of each band with its outline, so most LEDs are rejected
-    // without a square root.
+    // Squared inner and outer radius of each band with its outline, so for a circle most LEDs
+    // are rejected without a square root.
     int32_t inner2[RIPPLE_MAX_RINGS] = {0};
     int32_t outer2[RIPPLE_MAX_RINGS] = {0};
     rgb_t   colour[RIPPLE_MAX_RINGS];
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) {
         if (!ripple_rings[r].active) continue;
         uint32_t travel = (now - ripple_rings[r].start) * velocity / 1024;
-        if (travel > (uint32_t)ripple_rings[r].reach + half_width + rim[0]) {
+        if (travel > (uint32_t)ripple_reach(shape, ripple_rings[r].x, ripple_rings[r].y) + half_width + rim[0]) {
             ripple_rings[r].active = false;
             continue;
         }
@@ -303,11 +354,18 @@ bool ripple_effect(effect_params_t* params) {
             offsets[n]      = RIPPLE_OUT_OF_REACH;
             const uint8_t r = (ripple_next + n) % RIPPLE_MAX_RINGS;
             if (!ripple_rings[r].active) continue;
-            int32_t dx    = g_led_config.point[i].x - ripple_rings[r].x;
-            int32_t dy    = g_led_config.point[i].y - ripple_rings[r].y;
-            int32_t dist2 = dx * dx + dy * dy;
-            if (dist2 <= inner2[r] || dist2 >= outer2[r]) continue;
-            int16_t offset = (int16_t)sqrt16(dist2) - radius[r]; // negative behind the band's centre line
+            int32_t dx = g_led_config.point[i].x - ripple_rings[r].x;
+            int32_t dy = g_led_config.point[i].y - ripple_rings[r].y;
+            int16_t distance;
+            if (shape == RIPPLE_SHAPE_CIRCLE) {
+                int32_t dist2 = dx * dx + dy * dy;
+                if (dist2 <= inner2[r] || dist2 >= outer2[r]) continue;
+                distance = sqrt16(dist2);
+            } else {
+                distance = ripple_distance(shape, dx, dy, lane);
+                if (distance < 0) continue;
+            }
+            int16_t offset = distance - radius[r]; // negative behind the band's centre line
             int16_t beyond = (offset < 0 ? -offset : offset) - half_width; // negative in the band, positive in its outline
             const uint8_t side = offset >= 0; // 0 behind the band's centre line, 1 ahead of it
             if (beyond >= rim[side]) continue;

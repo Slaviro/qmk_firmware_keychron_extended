@@ -17,6 +17,17 @@ enum ripple_colour_mode {
     RIPPLE_COLOUR_MODE_COUNT
 };
 
+// The shape of a wave: which keys are equally far from the pressed key.
+enum ripple_shape {
+    RIPPLE_SHAPE_CIRCLE = 0,
+    RIPPLE_SHAPE_SQUARE,
+    RIPPLE_SHAPE_DIAMOND,
+    RIPPLE_SHAPE_CROSS,   // only along the row and the column of the pressed key
+    RIPPLE_SHAPE_COLUMNS, // whole columns, moving left and right
+    RIPPLE_SHAPE_ROWS,    // whole rows, moving up and down
+    RIPPLE_SHAPE_COUNT
+};
+
 #define RIPPLE_WIDTH_MIN 1
 #define RIPPLE_WIDTH_MAX 4
 #define RIPPLE_DELAY_MAX 100 // x10 ms, so one second
@@ -27,13 +38,15 @@ typedef struct {
     uint8_t background_val; // brightness of the background, 0..255
     uint8_t effect_val;     // brightness of the wave, 0..255
     uint8_t width;          // width of the wave in keys, RIPPLE_WIDTH_MIN..RIPPLE_WIDTH_MAX
-    uint8_t colour_mode;    // enum ripple_colour_mode
+    // These two share a byte, like the outline widths below: a larger stored size would reset
+    // every setting the keyboard keeps.
+    uint8_t colour_mode : 4; // enum ripple_colour_mode
+    uint8_t shape : 4;       // enum ripple_shape
     uint8_t hue;            // wave colour for RIPPLE_COLOUR_FIXED
     uint8_t sat;
     uint8_t delay;          // minimum time between two waves, in units of 10 ms
     uint8_t outline;        // how dark the rim around a wave is: 0 = no rim, 255 = keys in the rim are off
-    // Width of the rim in keys, 0..RIPPLE_OUTLINE_WIDTH_MAX, ahead of the wave and behind it. The
-    // two share a byte: a larger stored size would reset every setting the keyboard keeps.
+    // Width of the rim in keys, 0..RIPPLE_OUTLINE_WIDTH_MAX, ahead of the wave and behind it.
     uint8_t outline_lead : 4;
     uint8_t outline_trail : 4;
 } ripple_config_t;
