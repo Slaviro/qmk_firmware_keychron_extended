@@ -15,10 +15,11 @@
 // The outline is a dark rim on both sides of the band. A band has the same
 // brightness as a coloured background and differs from it only in hue, which
 // is hard to see in a lit room; the rim makes the band stand out by
-// brightness whatever the two colours are. The rim has to be wide: the
-// lighting is redrawn every 16 ms at best, and at the middle speed a band
-// crosses a key in about 30 ms, so a rim one key wide keeps a key dark for
-// one or two frames, which the eye does not register as dark at all.
+// brightness whatever the two colours are. It dims the background only,
+// never another band. The rim has to be wide: the lighting is redrawn every
+// 16 ms at best and a band crosses a key in about 30 ms, so a rim one key
+// wide keeps a key dark for one or two frames, which the eye does not
+// register as dark at all.
 
 #include "quantum.h"
 #include "rgb_matrix.h"
@@ -61,6 +62,9 @@ _Static_assert(RIPPLE_HUE_BACKGROUND_DISTANCE >= 1 && RIPPLE_HUE_BACKGROUND_DIST
 // LEDs onto the same 224 x 64 area, so this depends on how many keys wide the board is. Left
 // undefined, it is measured from the board's own LED positions.
 // #define RIPPLE_KEY_PITCH_X2 21
+
+// Marks a band that does not cover an LED; real offsets across a band are a few dozen units.
+#define RIPPLE_OUT_OF_REACH INT16_MIN
 
 ripple_config_t ripple_config;
 
@@ -274,10 +278,13 @@ bool ripple_effect(effect_params_t* params) {
     for (uint8_t i = led_min; i < led_max; i++) {
         RGB_MATRIX_TEST_LED_FLAGS();
 
-        rgb_t rgb = background;
-
-        // Paint the bands oldest first, so a newer band and its outline lie on top of an older one.
+        // Where this LED lies across each band, in painting order (oldest band first), and the
+        // strongest dimming among the outlines that cover it.
+        int16_t offsets[RIPPLE_MAX_RINGS];
+        uint8_t dark    = 0;
+        bool    in_band = false;
         for (uint8_t n = 0; n < RIPPLE_MAX_RINGS; n++) {
+            offsets[n]      = RIPPLE_OUT_OF_REACH;
             const uint8_t r = (ripple_next + n) % RIPPLE_MAX_RINGS;
             if (!ripple_rings[r].active) continue;
             int32_t dx    = g_led_config.point[i].x - ripple_rings[r].x;
@@ -287,17 +294,32 @@ bool ripple_effect(effect_params_t* params) {
             int16_t offset = (int16_t)sqrt16(dist2) - radius[r]; // negative behind the band's centre line
             int16_t beyond = (offset < 0 ? -offset : offset) - half_width; // negative in the band, positive in its outline
             if (beyond >= rim) continue;
-
-            if (outline) {
-                // Dim what lies under the band and its outline; the band's soft edge then fades
-                // into that instead of into the full background.
-                uint8_t dark = beyond <= rim_core ? outline : (uint16_t)outline * (rim - beyond) / rim_ramp;
-                rgb.r        = ripple_dim(rgb.r, dark);
-                rgb.g        = ripple_dim(rgb.g, dark);
-                rgb.b        = ripple_dim(rgb.b, dark);
+            if (beyond < 0) {
+                offsets[n] = offset;
+                in_band    = true;
             }
-            if (beyond >= 0) continue;
-            int16_t inside = -beyond;
+            if (outline) {
+                uint8_t ring_dark = beyond <= rim_core ? outline : (uint16_t)outline * (rim - beyond) / rim_ramp;
+                if (ring_dark > dark) dark = ring_dark;
+            }
+        }
+
+        // The outlines dim the background only. The bands are painted over it afterwards, so no
+        // band is darkened by the outline of another one: with waves close together (slow speed,
+        // quick presses) the outlines would otherwise black out every band but the newest.
+        rgb_t rgb = background;
+        if (dark) {
+            rgb.r = ripple_dim(rgb.r, dark);
+            rgb.g = ripple_dim(rgb.g, dark);
+            rgb.b = ripple_dim(rgb.b, dark);
+        }
+
+        // Paint the bands oldest first, so a newer band lies on top of an older one.
+        for (uint8_t n = 0; in_band && n < RIPPLE_MAX_RINGS; n++) {
+            if (offsets[n] == RIPPLE_OUT_OF_REACH) continue;
+            const uint8_t r      = (ripple_next + n) % RIPPLE_MAX_RINGS;
+            const int16_t offset = offsets[n];
+            const int16_t inside = half_width - (offset < 0 ? -offset : offset);
 
             rgb_t band = colour[r];
             if (mode == RIPPLE_COLOUR_RAINBOW) {
