@@ -106,6 +106,10 @@ void keychron_common_init(void) {
     extern void eeconfig_init_custom_rgb(void);
     eeconfig_init_custom_rgb();
 #endif
+#if defined(KC_SETTINGS_ENABLE)
+    extern void kc_settings_init(void);
+    kc_settings_init();
+#endif
 #if defined(ENCODER_ENABLE) && (PAL_USE_CALLBACKS == TRUE)
     encoder_cb_init();
 #endif

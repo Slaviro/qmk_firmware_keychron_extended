@@ -12,4 +12,11 @@ SRC += \
 
 VPATH += $(RGB_MATRIX_DIR)
 
+# Ripple lighting effect, see ripple.h. Its settings are stored and exposed to VIA by kc_settings.c.
+ifeq ($(strip $(RIPPLE_ENABLE)), yes)
+OPT_DEFS += -DRIPPLE_ENABLE
+SRC += $(RGB_MATRIX_DIR)/ripple.c
+KC_SETTINGS_ENABLE = yes
+endif
+
 

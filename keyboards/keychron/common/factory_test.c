@@ -188,6 +188,10 @@ void factory_reset(void) {
     extern void report_rate_reset(void);
     report_rate_reset();
 #endif
+#ifdef KC_SETTINGS_ENABLE
+    extern void kc_settings_reset(void);
+    kc_settings_reset();
+#endif
 #if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
 #    ifdef EECONFIG_SIZE_WIRELESS_CONFIG
     wireless_config_reset();

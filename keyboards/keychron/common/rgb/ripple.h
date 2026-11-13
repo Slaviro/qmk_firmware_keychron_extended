@@ -1,14 +1,14 @@
 // Copyright 2026 Vyacheslav Krenev
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Settings of the Ripple lighting effect. They are edited from VIA (custom
-// channel 0) and stored in VIA's custom config area in EEPROM.
+// Ripple lighting effect. Enable it for a board with RIPPLE_ENABLE = yes in
+// its rules.mk; the board needs KEYCHRON_RGB_ENABLE and at least one built-in
+// reactive effect (that is what turns on key press tracking).
 
 #pragma once
 
 #include <stdint.h>
-
-#define RIPPLE_CONFIG_VERSION 0xA1
+#include <stdbool.h>
 
 enum ripple_colour_mode {
     RIPPLE_COLOUR_FIXED = 0, // every wave has the colour stored in hue/sat
@@ -17,22 +17,12 @@ enum ripple_colour_mode {
     RIPPLE_COLOUR_MODE_COUNT
 };
 
-// VIA value IDs on id_custom_channel.
-enum ripple_via_value {
-    id_ripple_background_brightness = 1,
-    id_ripple_effect_brightness     = 2,
-    id_ripple_width                 = 3,
-    id_ripple_colour_mode           = 4,
-    id_ripple_colour                = 5,
-    id_ripple_delay                 = 6,
-};
-
 #define RIPPLE_WIDTH_MIN 1
 #define RIPPLE_WIDTH_MAX 4
 #define RIPPLE_DELAY_MAX 100 // x10 ms, so one second
 
+// Stored as is (see kc_settings.c), so keep it at 7 one-byte fields.
 typedef struct {
-    uint8_t version;
     uint8_t background_val; // brightness of the background, 0..255
     uint8_t effect_val;     // brightness of the wave, 0..255
     uint8_t width;          // width of the wave in keys, RIPPLE_WIDTH_MIN..RIPPLE_WIDTH_MAX
@@ -42,9 +32,9 @@ typedef struct {
     uint8_t delay;          // minimum time between two waves, in units of 10 ms
 } ripple_config_t;
 
-_Static_assert(sizeof(ripple_config_t) == 8, "ripple_config_t is stored as 8 bytes at the start of VIA's custom config area");
+_Static_assert(sizeof(ripple_config_t) == 7, "ripple_config_t is stored as 7 bytes");
 
 extern ripple_config_t ripple_config;
 
-void ripple_config_load(void);
-void ripple_config_save(void);
+void ripple_config_defaults(void); // fill ripple_config with the defaults
+void ripple_config_sanitize(void); // clamp ripple_config to the valid ranges

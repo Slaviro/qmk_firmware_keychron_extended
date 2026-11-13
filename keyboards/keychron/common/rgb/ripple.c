@@ -7,41 +7,64 @@
 // brightens and fades instead of switching.
 //
 // Background colour is the usual hue/saturation setting; speed sets how fast
-// the band travels. Everything else comes from ripple_config (see ripple.h),
-// which is edited from VIA: background and wave brightness, wave width, wave
-// colour (fixed, random or rainbow) and the minimum time between two waves.
-// The usual brightness setting scales both brightnesses.
+// the band travels. Everything else comes from ripple_config: background and
+// wave brightness, wave width, wave colour (fixed, random or rainbow) and the
+// minimum time between two waves. The usual brightness setting scales both
+// brightnesses.
 
-#ifdef RGB_MATRIX_KEYREACTIVE_ENABLED
-RGB_MATRIX_EFFECT(RIPPLE)
+#include "quantum.h"
+#include "rgb_matrix.h"
+#include <lib/lib8tion/lib8tion.h>
+#include "ripple.h"
 
-#    ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
+// Defined in rgb_matrix.c, where the built-in effects use it; it has no prototype in a header.
+rgb_t rgb_matrix_hsv_to_rgb(hsv_t hsv);
 
-#        include "ripple.h"
+#ifndef RGB_MATRIX_KEYREACTIVE_ENABLED
+#    error "RIPPLE_ENABLE needs key press tracking: enable at least one built-in reactive RGB Matrix effect for this board"
+#endif
 
-// LED coordinates per key: the keyboard is 224 units and 21.5 keys wide.
-#        ifndef RIPPLE_UNITS_PER_KEY_X2
-#            define RIPPLE_UNITS_PER_KEY_X2 21 // twice the key pitch, to keep half a key in integers
-#        endif
-// Band speed in 1/1024 of a coordinate unit per millisecond at speed 0 and at speed 255.
+// Band speed in thousandths of a key per second at speed 0 and at speed 255.
 // The middle of the range (speed 127) matches the Logitech "ripple key press" effect, which was
 // measured from video at about 31 keys per second with a band about three keys wide.
-// 60 is one key every 0.18 s; 610 is about 57 keys per second.
-#        ifndef RIPPLE_SPEED_MIN
-#            define RIPPLE_SPEED_MIN 60
-#        endif
-#        ifndef RIPPLE_SPEED_MAX
-#            define RIPPLE_SPEED_MAX 610
-#        endif
+#ifndef RIPPLE_SPEED_MIN
+#    define RIPPLE_SPEED_MIN 5600
+#endif
+#ifndef RIPPLE_SPEED_MAX
+#    define RIPPLE_SPEED_MAX 57000
+#endif
 // A new band's random hue is kept at least this far from the previous band's hue and from
 // the background hue, so neighbouring bands and the background stay distinguishable.
-#        ifndef RIPPLE_HUE_MIN_DISTANCE
-#            define RIPPLE_HUE_MIN_DISTANCE 28
-#        endif
+#ifndef RIPPLE_HUE_MIN_DISTANCE
+#    define RIPPLE_HUE_MIN_DISTANCE 28
+#endif
 // Number of bands that can be on the keyboard at once; the oldest is dropped beyond that.
-#        ifndef RIPPLE_MAX_RINGS
-#            define RIPPLE_MAX_RINGS 32
-#        endif
+#ifndef RIPPLE_MAX_RINGS
+#    define RIPPLE_MAX_RINGS 32
+#endif
+// Twice the distance between two neighbouring keys, in LED coordinate units. Every board maps its
+// LEDs onto the same 224 x 64 area, so this depends on how many keys wide the board is. Left
+// undefined, it is measured from the board's own LED positions.
+// #define RIPPLE_KEY_PITCH_X2 21
+
+ripple_config_t ripple_config;
+
+void ripple_config_defaults(void) {
+    ripple_config.background_val = 255;
+    ripple_config.effect_val     = 255;
+    ripple_config.width          = 3;
+    ripple_config.colour_mode    = RIPPLE_COLOUR_RANDOM;
+    ripple_config.hue            = 0;
+    ripple_config.sat            = 255;
+    ripple_config.delay          = 0;
+}
+
+void ripple_config_sanitize(void) {
+    if (ripple_config.width < RIPPLE_WIDTH_MIN) ripple_config.width = RIPPLE_WIDTH_MIN;
+    if (ripple_config.width > RIPPLE_WIDTH_MAX) ripple_config.width = RIPPLE_WIDTH_MAX;
+    if (ripple_config.colour_mode >= RIPPLE_COLOUR_MODE_COUNT) ripple_config.colour_mode = RIPPLE_COLOUR_RANDOM;
+    if (ripple_config.delay > RIPPLE_DELAY_MAX) ripple_config.delay = RIPPLE_DELAY_MAX;
+}
 
 typedef struct {
     uint32_t start; // g_rgb_timer value when the band was started
@@ -59,6 +82,46 @@ static uint32_t      ripple_last_start = 0;
 static uint32_t      ripple_last_seen  = 0; // press time of the newest key press already handled
 static uint32_t      ripple_last_frame = 0;
 static bool          ripple_have_ring  = false;
+
+// Twice the key pitch in LED coordinate units.
+static uint8_t ripple_key_pitch_x2(void) {
+#ifdef RIPPLE_KEY_PITCH_X2
+    return RIPPLE_KEY_PITCH_X2;
+#else
+    static uint8_t pitch_x2 = 0;
+    if (pitch_x2) return pitch_x2;
+
+    // Horizontal distances between LEDs that are neighbours in a matrix row. Most of them are
+    // exactly one key apart, so the most common distance (and its immediate neighbours, since
+    // positions are rounded) is the key pitch.
+    uint8_t hist[40] = {0};
+    for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
+        int16_t previous = -1;
+        for (uint8_t col = 0; col < MATRIX_COLS; col++) {
+            uint8_t led = g_led_config.matrix_co[row][col];
+            if (led == NO_LED) continue;
+            int16_t x = g_led_config.point[led].x;
+            if (previous >= 0) {
+                int16_t d = x > previous ? x - previous : previous - x;
+                if (d > 0 && d < (int16_t)sizeof(hist)) hist[d]++;
+            }
+            previous = x;
+        }
+    }
+    uint8_t mode = 0;
+    for (uint8_t d = 1; d < sizeof(hist); d++) {
+        if (hist[d] > hist[mode]) mode = d;
+    }
+    uint16_t sum = 0, count = 0;
+    for (uint8_t d = mode > 1 ? mode - 1 : 1; d <= mode + 1 && d < sizeof(hist); d++) {
+        sum += (uint16_t)d * hist[d];
+        count += hist[d];
+    }
+    pitch_x2 = count ? (2 * sum + count / 2) / count : 21; // 21 is a full-size board
+    if (pitch_x2 < 8) pitch_x2 = 8;
+    return pitch_x2;
+#endif
+}
 
 static void ripple_reset(uint32_t now) {
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) ripple_rings[r].active = false;
@@ -119,7 +182,7 @@ static inline uint8_t ripple_mix(uint8_t from, uint8_t to, uint8_t amount) {
     return from + (((int16_t)to - (int16_t)from) * amount) / 255;
 }
 
-static bool RIPPLE(effect_params_t* params) {
+bool ripple_effect(effect_params_t* params) {
     RGB_MATRIX_USE_LIMITS(led_min, led_max);
 
     const uint32_t now = g_rgb_timer;
@@ -133,7 +196,8 @@ static bool RIPPLE(effect_params_t* params) {
     }
 
     // Band geometry from the settings. The outer half of each side is a soft edge.
-    const int16_t half_width = (int16_t)ripple_config.width * RIPPLE_UNITS_PER_KEY_X2 / 4;
+    const uint8_t pitch_x2   = ripple_key_pitch_x2();
+    const int16_t half_width = (int16_t)ripple_config.width * pitch_x2 / 4 > 2 ? (int16_t)ripple_config.width * pitch_x2 / 4 : 2;
     const int16_t edge       = half_width / 2 > 2 ? half_width / 2 : 2;
 
     // Brightness: the usual brightness setting scales both the background and the wave.
@@ -142,9 +206,12 @@ static bool RIPPLE(effect_params_t* params) {
     const rgb_t   background = rgb_matrix_hsv_to_rgb((hsv_t){rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s, scale8(ripple_config.background_val, master)});
     const uint8_t mode       = ripple_config.colour_mode;
 
+    // Speed in thousandths of a key per second, converted to 1/1024 coordinate unit per millisecond.
+    const uint32_t keys_speed = RIPPLE_SPEED_MIN + (uint32_t)rgb_matrix_config.speed * (RIPPLE_SPEED_MAX - RIPPLE_SPEED_MIN) / 255;
+    const uint32_t velocity   = keys_speed * pitch_x2 / 2 * 1024 / 1000000;
+
     // Radius of every band for this frame, and its colour where that is the same for the whole band.
-    const uint32_t velocity = RIPPLE_SPEED_MIN + (uint32_t)rgb_matrix_config.speed * (RIPPLE_SPEED_MAX - RIPPLE_SPEED_MIN) / 255;
-    int16_t        radius[RIPPLE_MAX_RINGS] = {0};
+    int16_t radius[RIPPLE_MAX_RINGS] = {0};
     // Squared inner and outer radius of each band, so most LEDs are rejected without a square root.
     int32_t inner2[RIPPLE_MAX_RINGS] = {0};
     int32_t outer2[RIPPLE_MAX_RINGS] = {0};
@@ -206,6 +273,3 @@ static bool RIPPLE(effect_params_t* params) {
 
     return rgb_matrix_check_finished_leds(led_max);
 }
-
-#    endif // RGB_MATRIX_CUSTOM_EFFECT_IMPLS
-#endif     // RGB_MATRIX_KEYREACTIVE_ENABLED

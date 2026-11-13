@@ -15,6 +15,9 @@
  */
 
 #include "eeconfig_kb.h"
+#ifdef KC_SETTINGS_ENABLE
+#    include "kc_settings.h"
+#endif
 #ifdef DYNAMIC_DEBOUNCE_ENABLE
 #    include "keychron_debounce.h"
 #endif
@@ -35,5 +38,8 @@ void eeconfig_init_kb_datablock(void) {
 #if defined(USB_REPORT_INTERVAL_ENABLE)
     extern void report_rate_reset(void);
     report_rate_reset();
+#endif
+#if defined(KC_SETTINGS_ENABLE)
+    kc_settings_reset();
 #endif
 }

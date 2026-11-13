@@ -1,0 +1,33 @@
+// Copyright 2026 Vyacheslav Krenev
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Storage and VIA access for optional features that are switched on per board:
+//
+//   RIPPLE_ENABLE = yes             the Ripple lighting effect (see rgb/ripple.h)
+//   BACKLIGHT_TIMEOUT_ENABLE = yes  one backlight idle timeout for cable, Bluetooth and 2.4 GHz
+//
+// The settings live in Keychron's own EEPROM block (see eeconfig_kb.h), so they do not depend
+// on VIA being built in. With VIA they are editable as custom values on id_custom_channel.
+
+#pragma once
+
+#include <stdint.h>
+#include "eeconfig_kc_settings.h" // the stored layout is described there
+
+// VIA value IDs on id_custom_channel.
+enum kc_settings_via_value {
+    id_ripple_background_brightness = 1,
+    id_ripple_effect_brightness     = 2,
+    id_ripple_width                 = 3,
+    id_ripple_colour_mode           = 4,
+    id_ripple_colour                = 5,
+    id_ripple_delay                 = 6,
+    id_backlight_timeout            = 7,
+};
+
+#define BACKLIGHT_TIMEOUT_DEFAULT_MIN 20
+#define BACKLIGHT_TIMEOUT_MAX_MIN 60
+
+void kc_settings_init(void);  // load from EEPROM, falling back to defaults; call once at start-up
+void kc_settings_reset(void); // restore defaults and store them
+void kc_settings_save(void);
