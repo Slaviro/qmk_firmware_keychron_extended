@@ -3,7 +3,7 @@
 
 // Ripple: all keys glow in the background colour, and every key press sends a
 // band outwards from that key. The band is a circle by default; other shapes
-// (square, diamond, cross, columns, rows) only change how the distance from
+// (square, diamond, cross, columns) only change how the distance from
 // the pressed key is measured. The band keeps its full colour all the way to
 // the edge of the keyboard and has soft leading and trailing edges, so a key
 // brightens and fades instead of switching.
@@ -230,10 +230,8 @@ static inline int16_t ripple_distance(uint8_t shape, int16_t dx, int16_t dy, int
             if (ay <= lane) return ax;
             if (ax <= lane) return ay;
             return -1;
-        case RIPPLE_SHAPE_COLUMNS:
+        default: // RIPPLE_SHAPE_COLUMNS
             return ax;
-        default: // RIPPLE_SHAPE_ROWS
-            return ay;
     }
 }
 
@@ -249,8 +247,6 @@ static uint16_t ripple_reach(uint8_t shape, uint8_t x, uint8_t y) {
             return far_x + far_y;
         case RIPPLE_SHAPE_COLUMNS:
             return far_x;
-        case RIPPLE_SHAPE_ROWS:
-            return far_y;
         default: // square and cross
             return far_x > far_y ? far_x : far_y;
     }

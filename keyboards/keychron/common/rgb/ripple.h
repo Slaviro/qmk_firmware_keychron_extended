@@ -24,7 +24,6 @@ enum ripple_shape {
     RIPPLE_SHAPE_DIAMOND,
     RIPPLE_SHAPE_CROSS,   // only along the row and the column of the pressed key
     RIPPLE_SHAPE_COLUMNS, // whole columns, moving left and right
-    RIPPLE_SHAPE_ROWS,    // whole rows, moving up and down
     RIPPLE_SHAPE_COUNT
 };
 
