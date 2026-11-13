@@ -14,9 +14,11 @@
 // Background colour is the usual hue/saturation setting; speed sets how fast
 // the band travels. Everything else comes from the effect's settings: background and
 // wave brightness, wave width, wave colour (fixed, random or rainbow), the
-// minimum time between two waves and the outline. With an outline, a wave
-// also waits for the previous one to move out of its way (see min_interval).
-// The usual brightness setting scales both brightnesses.
+// minimum time between two waves and the outline. With an outline that shows,
+// a wave also waits for the previous one to move out of its way (see
+// min_interval). The usual brightness setting does not apply to these effects:
+// the background and the wave each have a brightness of their own, and those
+// two are used as they are.
 //
 // The outline is a dark rim ahead of the band and behind it, each with its
 // own width. A band has the same
@@ -376,10 +378,9 @@ static bool ripple_run(effect_params_t* params, const ripple_config_t* config) {
         rim_core[side] = rim[side] - rim_ramp[side];
     }
 
-    // Brightness: the usual brightness setting scales both the background and the wave.
-    const uint8_t master     = rgb_matrix_config.hsv.v;
-    const uint8_t wave_val   = scale8(config->effect_val, master);
-    const rgb_t   background = rgb_matrix_hsv_to_rgb((hsv_t){rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s, scale8(config->background_val, master)});
+    // Brightness: the effect's own two settings, not the usual brightness setting.
+    const uint8_t wave_val   = config->effect_val;
+    const rgb_t   background = rgb_matrix_hsv_to_rgb((hsv_t){rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s, config->background_val});
     const uint8_t mode       = config->colour_mode;
     const uint8_t shape      = config->shape;
     const int16_t lane       = pitch_x2 / 4 + 1; // half a key and a little: half the width of the lanes of the cross, the row and the star
@@ -395,8 +396,10 @@ static bool ripple_run(effect_params_t* params, const ripple_config_t* config) {
     // Shortest time between two waves: the delay setting and, with an outline, the time a band
     // takes to move away by its own width plus the wider of the two rims. Two waves from one key
     // then never touch, and the gap between them is as dark and as wide as that rim.
+    // This goes with an outline that shows: one with no width, or on a background that is dark
+    // already, draws nothing and must not hold waves back either.
     uint32_t min_interval = (uint32_t)config->delay * 10;
-    if (outline) {
+    if ((rim[0] || rim[1]) && config->background_val > 0) {
         const uint32_t clearance = (uint32_t)(2 * half_width + (rim[0] > rim[1] ? rim[0] : rim[1])) * 1024 / velocity + 1;
         if (clearance > min_interval) min_interval = clearance;
     }
