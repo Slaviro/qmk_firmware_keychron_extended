@@ -21,7 +21,8 @@
 // told to stop that much earlier; nothing else moves.
 //   0      version of the tail block
 //   1..9   ripple_config_t of Ripple Linear
-//   10..   free
+//   10     ripple_shape_config_t
+//   11..   free
 #ifdef RIPPLE_ENABLE
 #    define KC_SETTINGS_TAIL_SIZE 32
 #    ifdef DYNAMIC_KEYMAP_EEPROM_MAX_ADDR

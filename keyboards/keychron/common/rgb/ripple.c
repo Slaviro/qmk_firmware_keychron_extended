@@ -75,10 +75,6 @@ _Static_assert(RIPPLE_HUE_BACKGROUND_DISTANCE >= 1 && RIPPLE_HUE_BACKGROUND_DIST
 #ifndef RIPPLE_ELLIPSE_STRETCH
 #    define RIPPLE_ELLIPSE_STRETCH 3
 #endif
-// Spiral: the number of turns of the arm that are lit behind its tip.
-#ifndef RIPPLE_SPIRAL_TURNS
-#    define RIPPLE_SPIRAL_TURNS 3
-#endif
 // Radar: the beam's turn about the key counts as this distance, which sets how long the turn
 // takes. atan2_8() divides the turn into 256 steps, so that is the natural value: 256 units are
 // about 24 keys, a little more than a wave needs to cross a full-size board.
@@ -138,6 +134,17 @@ void ripple_config_sanitize(uint8_t effect) {
     if (config->delay > RIPPLE_DELAY_MAX) config->delay = RIPPLE_DELAY_MAX;
     if (config->outline_lead > RIPPLE_OUTLINE_WIDTH_MAX) config->outline_lead = RIPPLE_OUTLINE_WIDTH_MAX;
     if (config->outline_trail > RIPPLE_OUTLINE_WIDTH_MAX) config->outline_trail = RIPPLE_OUTLINE_WIDTH_MAX;
+}
+
+ripple_shape_config_t ripple_shape_config;
+
+void ripple_shape_config_defaults(void) {
+    ripple_shape_config.spiral_turns = 3;
+}
+
+void ripple_shape_config_sanitize(void) {
+    if (ripple_shape_config.spiral_turns < RIPPLE_SPIRAL_TURNS_MIN) ripple_shape_config.spiral_turns = RIPPLE_SPIRAL_TURNS_MIN;
+    if (ripple_shape_config.spiral_turns > RIPPLE_SPIRAL_TURNS_MAX) ripple_shape_config.spiral_turns = RIPPLE_SPIRAL_TURNS_MAX;
 }
 
 typedef struct {
@@ -310,7 +317,7 @@ static uint16_t ripple_sqrt32(uint32_t x) {
 }
 
 // How far a band has to travel to have passed every LED. LED coordinates span 0..224 by 0..64.
-static uint16_t ripple_reach(uint8_t shape, uint8_t x, uint8_t y, int16_t spiral_pitch) {
+static uint16_t ripple_reach(uint8_t shape, uint8_t x, uint8_t y, int16_t spiral_length) {
     const int16_t far_x = x > 112 ? x : 224 - x;
     const int16_t far_y = y > 32 ? y : 64 - y;
     switch (shape) {
@@ -318,8 +325,8 @@ static uint16_t ripple_reach(uint8_t shape, uint8_t x, uint8_t y, int16_t spiral
             return sqrt16(far_x * far_x + far_y * far_y);
         case RIPPLE_SHAPE_ELLIPSE:
             return ripple_sqrt32((int32_t)far_x * far_x + (int32_t)far_y * far_y * RIPPLE_ELLIPSE_STRETCH * RIPPLE_ELLIPSE_STRETCH);
-        case RIPPLE_SHAPE_SPIRAL: // the last turn of the arm is that many pitches behind its tip
-            return sqrt16(far_x * far_x + far_y * far_y) + RIPPLE_SPIRAL_TURNS * spiral_pitch;
+        case RIPPLE_SHAPE_SPIRAL: // the end of the arm is its whole length behind the tip
+            return sqrt16(far_x * far_x + far_y * far_y) + spiral_length;
         case RIPPLE_SHAPE_RADAR:
             return RIPPLE_RADAR_TURN;
         case RIPPLE_SHAPE_DIAMOND:
@@ -379,6 +386,7 @@ static bool ripple_run(effect_params_t* params, const ripple_config_t* config) {
     // Spiral: how much farther out the arm is after each turn. The arm and the gap between two
     // turns are equally wide.
     const int16_t spiral_pitch = 4 * half_width;
+    const int16_t spiral_turns = ripple_shape_config.spiral_turns;
 
     // Speed in thousandths of a key per second, converted to 1/1024 coordinate unit per millisecond.
     const uint32_t keys_speed = RIPPLE_SPEED_MIN + (uint32_t)rgb_matrix_config.speed * (RIPPLE_SPEED_MAX - RIPPLE_SPEED_MIN) / 255;
@@ -407,7 +415,7 @@ static bool ripple_run(effect_params_t* params, const ripple_config_t* config) {
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) {
         if (!ripple_rings[r].active) continue;
         uint32_t travel = (now - ripple_rings[r].start) * velocity / 1024;
-        if (travel > (uint32_t)ripple_reach(shape, ripple_rings[r].x, ripple_rings[r].y, spiral_pitch) + half_width + rim[0]) {
+        if (travel > (uint32_t)ripple_reach(shape, ripple_rings[r].x, ripple_rings[r].y, spiral_turns * spiral_pitch) + half_width + rim[0]) {
             ripple_rings[r].active = false;
             continue;
         }
@@ -456,7 +464,7 @@ static bool ripple_run(effect_params_t* params, const ripple_config_t* config) {
                     int16_t along  = sqrt16(dx * dx + dy * dy) + (((int16_t)atan2_8(dy, dx) * spiral_pitch) >> 8);
                     int16_t behind = radius[r] - along;
                     int16_t turn   = behind <= 0 ? 0 : (behind + spiral_pitch / 2) / spiral_pitch;
-                    if (turn > RIPPLE_SPIRAL_TURNS - 1) turn = RIPPLE_SPIRAL_TURNS - 1;
+                    if (turn > spiral_turns - 1) turn = spiral_turns - 1;
                     offset = turn * spiral_pitch - behind;
                     break;
                 }

@@ -72,7 +72,18 @@ _Static_assert(RIPPLE_SHAPE_COUNT <= 16, "the shape is stored in four bits");
 
 extern ripple_config_t ripple_configs[RIPPLE_EFFECT_COUNT];
 
+// Settings that belong to one shape. They are stored apart from the settings above.
+#define RIPPLE_SPIRAL_TURNS_MIN 1
+#define RIPPLE_SPIRAL_TURNS_MAX 4
+typedef struct {
+    uint8_t spiral_turns; // how many turns of the spiral's arm are lit behind its tip; each one lights a key once
+} ripple_shape_config_t;
+
+extern ripple_shape_config_t ripple_shape_config;
+
 bool    ripple_shape_belongs(uint8_t effect, uint8_t shape); // is this one of the effect's shapes?
 uint8_t ripple_default_shape(uint8_t effect);
 void    ripple_config_defaults(uint8_t effect); // fill the effect's settings with the defaults
 void    ripple_config_sanitize(uint8_t effect); // clamp the effect's settings to the valid ranges
+void    ripple_shape_config_defaults(void);
+void    ripple_shape_config_sanitize(void);

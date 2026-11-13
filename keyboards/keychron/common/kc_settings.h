@@ -32,6 +32,7 @@ enum kc_settings_ripple_value {
     id_ripple_outline_lead          = 9,
     id_ripple_outline_trail         = 10,
     id_ripple_shape                 = 11,
+    id_ripple_spiral_turns          = 12, // Ripple Round only
 };
 #define KC_VIA_RIPPLE_LINEAR 0x20
 #define KC_VIA_RIPPLE_ROUND 0x40

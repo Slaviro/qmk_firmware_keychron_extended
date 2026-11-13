@@ -32,7 +32,8 @@
 #define KC_SETTINGS_VERSION_C4 0xC4 // one Ripple effect; same layout as now, where its place is Ripple Round's
 #define KC_C4_SHAPE_ROWS 5          // a shape that is gone; the number now means another shape
 
-#define KC_TAIL_VERSION 0xE1
+#define KC_TAIL_VERSION 0xE2
+#define KC_TAIL_VERSION_E1 0xE1 // before the settings of single shapes
 
 enum {
     KC_OFFSET_MARK    = 0,
@@ -44,15 +45,17 @@ enum {
 // Offsets in the tail block, see eeconfig_kc_settings.h.
 enum {
     KC_TAIL_OFFSET_VERSION = 0,
-    KC_TAIL_OFFSET_RIPPLE  = 1, // 9 bytes: Ripple Linear
-    KC_TAIL_OFFSET_FREE    = 10,
+    KC_TAIL_OFFSET_RIPPLE  = 1,  // 9 bytes: Ripple Linear
+    KC_TAIL_OFFSET_SHAPES  = 10, // ripple_shape_config_t
+    KC_TAIL_OFFSET_FREE    = 11,
 };
 
 #define KC_SETTINGS_ADDR(offset) ((uint8_t *)(uintptr_t)(EECONFIG_BASE_KC_SETTINGS + (offset)))
 
 #ifdef RIPPLE_ENABLE
 _Static_assert(sizeof(ripple_config_t) == KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, "ripple_config_t must fit its place in the stored layout");
-_Static_assert(sizeof(ripple_config_t) == KC_TAIL_OFFSET_FREE - KC_TAIL_OFFSET_RIPPLE && KC_TAIL_OFFSET_FREE <= KC_SETTINGS_TAIL_SIZE, "ripple_config_t must fit its place in the tail block");
+_Static_assert(sizeof(ripple_config_t) == KC_TAIL_OFFSET_SHAPES - KC_TAIL_OFFSET_RIPPLE, "ripple_config_t must fit its place in the tail block");
+_Static_assert(sizeof(ripple_shape_config_t) == KC_TAIL_OFFSET_FREE - KC_TAIL_OFFSET_SHAPES && KC_TAIL_OFFSET_FREE <= KC_SETTINGS_TAIL_SIZE, "ripple_shape_config_t must fit its place in the tail block");
 #    define KC_TAIL_ADDR(offset) ((uint8_t *)(uintptr_t)(TOTAL_EEPROM_BYTE_COUNT - KC_SETTINGS_TAIL_SIZE + (offset)))
 _Static_assert(DYNAMIC_KEYMAP_EEPROM_MAX_ADDR < TOTAL_EEPROM_BYTE_COUNT - KC_SETTINGS_TAIL_SIZE, "VIA's macros must end before the tail block");
 #endif
@@ -69,6 +72,7 @@ static void kc_settings_defaults(void) {
 #ifdef RIPPLE_ENABLE
     ripple_config_defaults(RIPPLE_LINEAR);
     ripple_config_defaults(RIPPLE_ROUND);
+    ripple_shape_config_defaults();
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
     backlight_timeout_min = BACKLIGHT_TIMEOUT_DEFAULT_MIN;
@@ -81,6 +85,7 @@ void kc_settings_save(void) {
     eeprom_update_block(&ripple_configs[RIPPLE_ROUND], KC_SETTINGS_ADDR(KC_OFFSET_RIPPLE), sizeof(ripple_config_t));
     eeprom_update_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_VERSION), KC_TAIL_VERSION);
     eeprom_update_block(&ripple_configs[RIPPLE_LINEAR], KC_TAIL_ADDR(KC_TAIL_OFFSET_RIPPLE), sizeof(ripple_config_t));
+    eeprom_update_block(&ripple_shape_config, KC_TAIL_ADDR(KC_TAIL_OFFSET_SHAPES), sizeof(ripple_shape_config_t));
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
     eeprom_update_byte(KC_SETTINGS_ADDR(KC_OFFSET_TIMEOUT), backlight_timeout_min);
@@ -131,14 +136,21 @@ void kc_settings_init(void) {
             kc_settings_load(KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, KC_OFFSET_TIMEOUT);
 #ifdef RIPPLE_ENABLE
             ripple_config_sanitize(RIPPLE_ROUND);
-            if (eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_VERSION)) == KC_TAIL_VERSION) {
-                eeprom_read_block(&ripple_configs[RIPPLE_LINEAR], KC_TAIL_ADDR(KC_TAIL_OFFSET_RIPPLE), sizeof(ripple_config_t));
-                ripple_config_sanitize(RIPPLE_LINEAR);
-            } else {
-                // The tail was overwritten, for one by a firmware that keeps macros there.
-                // Ripple Linear has its defaults from kc_settings_load().
-                kc_settings_save();
+            // What the stored tail block does not have keeps its defaults from kc_settings_load().
+            switch (eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_VERSION))) {
+                case KC_TAIL_VERSION:
+                    eeprom_read_block(&ripple_shape_config, KC_TAIL_ADDR(KC_TAIL_OFFSET_SHAPES), sizeof(ripple_shape_config_t));
+                    ripple_shape_config_sanitize();
+                    // fall through
+                case KC_TAIL_VERSION_E1:
+                    eeprom_read_block(&ripple_configs[RIPPLE_LINEAR], KC_TAIL_ADDR(KC_TAIL_OFFSET_RIPPLE), sizeof(ripple_config_t));
+                    ripple_config_sanitize(RIPPLE_LINEAR);
+                    break;
+                default:
+                    // The tail was overwritten, for one by a firmware that keeps macros there.
+                    break;
             }
+            if (eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_VERSION)) != KC_TAIL_VERSION) kc_settings_save();
 #endif
             return;
         // Carry the settings of an earlier version over to the current layout.
@@ -265,6 +277,11 @@ static bool kc_settings_set_ripple(uint8_t effect, uint8_t value_id, uint8_t *va
         case id_ripple_outline_trail:
             config->outline_trail = value[0] > RIPPLE_OUTLINE_WIDTH_MAX ? RIPPLE_OUTLINE_WIDTH_MAX : value[0];
             break;
+        case id_ripple_spiral_turns:
+            if (effect != RIPPLE_ROUND) return false;
+            ripple_shape_config.spiral_turns = value[0];
+            ripple_shape_config_sanitize();
+            break;
         default:
             return false;
     }
@@ -305,6 +322,10 @@ static bool kc_settings_get_ripple(uint8_t effect, uint8_t value_id, uint8_t *va
             break;
         case id_ripple_outline_trail:
             value[0] = config->outline_trail;
+            break;
+        case id_ripple_spiral_turns:
+            if (effect != RIPPLE_ROUND) return false;
+            value[0] = ripple_shape_config.spiral_turns;
             break;
         default:
             return false;
