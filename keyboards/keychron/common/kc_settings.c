@@ -21,12 +21,13 @@
 #    include "via.h"
 #endif
 
-#define KC_SETTINGS_VERSION 0xC3
+#define KC_SETTINGS_VERSION 0xC4
 // Earlier versions: Ripple had fewer settings, and the timeout followed right after them.
 #define KC_SETTINGS_VERSION_C1 0xC1 // before the wave outline
 #define KC_C1_RIPPLE_SIZE 7
 #define KC_SETTINGS_VERSION_C2 0xC2 // before the outline width
 #define KC_C2_RIPPLE_SIZE 8
+#define KC_SETTINGS_VERSION_C3 0xC3 // one outline width for both sides; same layout as now
 
 enum {
     KC_OFFSET_MARK    = 0,
@@ -100,6 +101,14 @@ void kc_settings_init(void) {
             break;
         case KC_SETTINGS_VERSION_C2:
             kc_settings_load(KC_C2_RIPPLE_SIZE, KC_OFFSET_RIPPLE + KC_C2_RIPPLE_SIZE);
+            kc_settings_save();
+            break;
+        case KC_SETTINGS_VERSION_C3:
+            kc_settings_load(KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, KC_OFFSET_TIMEOUT);
+#ifdef RIPPLE_ENABLE
+            // The single width sat where the width ahead of the wave is now.
+            ripple_config.outline_trail = ripple_config.outline_lead;
+#endif
             kc_settings_save();
             break;
         default:
@@ -183,8 +192,11 @@ static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
         case id_ripple_outline:
             ripple_config.outline = value[0];
             break;
-        case id_ripple_outline_width:
-            ripple_config.outline_width = value[0];
+        case id_ripple_outline_lead:
+            ripple_config.outline_lead = value[0] > RIPPLE_OUTLINE_WIDTH_MAX ? RIPPLE_OUTLINE_WIDTH_MAX : value[0];
+            break;
+        case id_ripple_outline_trail:
+            ripple_config.outline_trail = value[0] > RIPPLE_OUTLINE_WIDTH_MAX ? RIPPLE_OUTLINE_WIDTH_MAX : value[0];
             break;
 #    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE
@@ -227,8 +239,11 @@ static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
         case id_ripple_outline:
             value[0] = ripple_config.outline;
             break;
-        case id_ripple_outline_width:
-            value[0] = ripple_config.outline_width;
+        case id_ripple_outline_lead:
+            value[0] = ripple_config.outline_lead;
+            break;
+        case id_ripple_outline_trail:
+            value[0] = ripple_config.outline_trail;
             break;
 #    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE

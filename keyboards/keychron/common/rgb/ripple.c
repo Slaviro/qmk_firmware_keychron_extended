@@ -13,7 +13,8 @@
 // also waits for the previous one to move out of its way (see min_interval).
 // The usual brightness setting scales both brightnesses.
 //
-// The outline is a dark rim on both sides of the band. A band has the same
+// The outline is a dark rim ahead of the band and behind it, each with its
+// own width. A band has the same
 // brightness as a coloured background and differs from it only in hue, which
 // is hard to see in a lit room; the rim makes the band stand out by
 // brightness whatever the two colours are. It dims the background only,
@@ -78,7 +79,8 @@ void ripple_config_defaults(void) {
     ripple_config.sat            = 255;
     ripple_config.delay          = 0;
     ripple_config.outline        = 255;
-    ripple_config.outline_width  = 3;
+    ripple_config.outline_lead   = 3;
+    ripple_config.outline_trail  = 3;
 }
 
 void ripple_config_sanitize(void) {
@@ -86,8 +88,8 @@ void ripple_config_sanitize(void) {
     if (ripple_config.width > RIPPLE_WIDTH_MAX) ripple_config.width = RIPPLE_WIDTH_MAX;
     if (ripple_config.colour_mode >= RIPPLE_COLOUR_MODE_COUNT) ripple_config.colour_mode = RIPPLE_COLOUR_RANDOM;
     if (ripple_config.delay > RIPPLE_DELAY_MAX) ripple_config.delay = RIPPLE_DELAY_MAX;
-    if (ripple_config.outline_width < RIPPLE_OUTLINE_WIDTH_MIN) ripple_config.outline_width = RIPPLE_OUTLINE_WIDTH_MIN;
-    if (ripple_config.outline_width > RIPPLE_OUTLINE_WIDTH_MAX) ripple_config.outline_width = RIPPLE_OUTLINE_WIDTH_MAX;
+    if (ripple_config.outline_lead > RIPPLE_OUTLINE_WIDTH_MAX) ripple_config.outline_lead = RIPPLE_OUTLINE_WIDTH_MAX;
+    if (ripple_config.outline_trail > RIPPLE_OUTLINE_WIDTH_MAX) ripple_config.outline_trail = RIPPLE_OUTLINE_WIDTH_MAX;
 }
 
 typedef struct {
@@ -230,10 +232,15 @@ bool ripple_effect(effect_params_t* params) {
     // part (half the rim, one key at most) the dimming eases off, so a key the band has left
     // comes back gradually.
     const uint8_t outline  = ripple_config.outline;
-    const int16_t rim      = outline ? (int16_t)ripple_config.outline_width * (pitch_x2 / 2) : 0;
-    const int16_t rim_ramp = rim / 2 < pitch_x2 / 2 ? rim / 2 : pitch_x2 / 2;
-    const int16_t rim_core = rim - rim_ramp;
-    const int16_t extent   = half_width + rim; // from the band's centre line to the end of its outline
+    // Index 0 is the rim behind the band, index 1 the rim ahead of it.
+    const int16_t key = pitch_x2 / 2;
+    int16_t       rim[2], rim_ramp[2], rim_core[2];
+    rim[0] = outline ? ripple_config.outline_trail * key : 0;
+    rim[1] = outline ? ripple_config.outline_lead * key : 0;
+    for (uint8_t side = 0; side < 2; side++) {
+        rim_ramp[side] = rim[side] / 2 < key ? rim[side] / 2 : key;
+        rim_core[side] = rim[side] - rim_ramp[side];
+    }
 
     // Brightness: the usual brightness setting scales both the background and the wave.
     const uint8_t master     = rgb_matrix_config.hsv.v;
@@ -246,11 +253,11 @@ bool ripple_effect(effect_params_t* params) {
     const uint32_t velocity   = keys_speed * pitch_x2 / 2 * 1024 / 1000000;
 
     // Shortest time between two waves: the delay setting and, with an outline, the time a band
-    // takes to move away by its own width plus the outline. Two waves from one key then never
-    // touch, and the gap between them is as dark and as wide as the outline.
+    // takes to move away by its own width plus the wider of the two rims. Two waves from one key
+    // then never touch, and the gap between them is as dark and as wide as that rim.
     uint32_t min_interval = (uint32_t)ripple_config.delay * 10;
     if (outline) {
-        const uint32_t clearance = (uint32_t)(2 * half_width + rim) * 1024 / velocity + 1;
+        const uint32_t clearance = (uint32_t)(2 * half_width + (rim[0] > rim[1] ? rim[0] : rim[1])) * 1024 / velocity + 1;
         if (clearance > min_interval) min_interval = clearance;
     }
     if (params->iter == 0) {
@@ -268,7 +275,7 @@ bool ripple_effect(effect_params_t* params) {
     for (uint8_t r = 0; r < RIPPLE_MAX_RINGS; r++) {
         if (!ripple_rings[r].active) continue;
         uint32_t travel = (now - ripple_rings[r].start) * velocity / 1024;
-        if (travel > (uint32_t)ripple_rings[r].reach + extent) {
+        if (travel > (uint32_t)ripple_rings[r].reach + half_width + rim[0]) {
             ripple_rings[r].active = false;
             continue;
         }
@@ -278,8 +285,8 @@ bool ripple_effect(effect_params_t* params) {
         } else {
             colour[r] = rgb_matrix_hsv_to_rgb((hsv_t){ripple_rings[r].hue, 255, wave_val});
         }
-        int32_t inner = (int32_t)travel - extent;
-        int32_t outer = (int32_t)travel + extent;
+        int32_t inner = (int32_t)travel - half_width - rim[0];
+        int32_t outer = (int32_t)travel + half_width + rim[1];
         inner2[r]     = inner > 0 ? inner * inner : -1;
         outer2[r]     = outer * outer;
     }
@@ -302,13 +309,16 @@ bool ripple_effect(effect_params_t* params) {
             if (dist2 <= inner2[r] || dist2 >= outer2[r]) continue;
             int16_t offset = (int16_t)sqrt16(dist2) - radius[r]; // negative behind the band's centre line
             int16_t beyond = (offset < 0 ? -offset : offset) - half_width; // negative in the band, positive in its outline
-            if (beyond >= rim) continue;
+            const uint8_t side = offset >= 0; // 0 behind the band's centre line, 1 ahead of it
+            if (beyond >= rim[side]) continue;
             if (beyond < 0) {
                 offsets[n] = offset;
                 in_band    = true;
             }
-            if (outline) {
-                uint8_t ring_dark = beyond <= rim_core ? outline : (uint16_t)outline * (rim - beyond) / rim_ramp;
+            // A side without a rim is not dimmed under the band either: there the band's soft edge
+            // blends into the background, as it does without an outline.
+            if (rim[side]) {
+                uint8_t ring_dark = beyond <= rim_core[side] ? outline : (uint16_t)outline * (rim[side] - beyond) / rim_ramp[side];
                 if (ring_dark > dark) dark = ring_dark;
             }
         }

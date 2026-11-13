@@ -24,7 +24,8 @@ enum kc_settings_via_value {
     id_ripple_delay                 = 6,
     id_backlight_timeout            = 7,
     id_ripple_outline               = 8,
-    id_ripple_outline_width         = 9,
+    id_ripple_outline_lead          = 9,
+    id_ripple_outline_trail         = 10,
 };
 
 // VIA edits the delay between waves in steps of 50 ms; it is stored in units of 10 ms.
