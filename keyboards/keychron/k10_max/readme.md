@@ -52,9 +52,12 @@ and the Effects Plugin (1.1).
 1. In OpenRGB, open **Settings → Manual Devices → Add** and select
    **QMK VialRGB Device**. Enter USB VID `3434` and PID `0AA0` in hex.
 2. In **Settings → Supported Devices**, disable the **Keychron RGB QMK/ZMK
-   Keyboard** detector and rescan. It can claim the keyboard before VialRGB.
-   The device description should now read **QMK VialRGB Device**. Keep VIA
-   and Keychron Launcher closed while streaming over the shared HID interface.
+   Keyboard** detector. Save the manual entry, then fully quit and reopen
+   OpenRGB, including any tray instance. OpenRGB 1.1 registers manually added
+   VialRGB detectors at the first scan of each process, so a rescan alone
+   cannot register a new entry. The device description should read
+   **QMK VialRGB Device**. Keep VIA and Keychron Launcher closed while
+   streaming over the shared HID interface.
 3. In the Effects Plugin, select the keyboard zone and try **RainbowWave**.
    Direct mode can also set different colors and brightness on individual LEDs.
    OpenRGB builds its 2D zone from the electrical matrix, so a few positions,
