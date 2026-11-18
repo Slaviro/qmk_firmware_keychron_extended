@@ -188,13 +188,45 @@ static void test_frames(void) {
     select_mode(1);
     send_frame(90);
     now += 2500;
-    assert(rgb_matrix_direct_active_kb()); // Static Direct remains valid after an animation.
+    assert(rgb_matrix_direct_active_kb());
     rgb_matrix_direct_render_kb();
     assert(output[107].r == 90);
 }
 
+static void test_stream_returns_to_via(void) {
+    select_mode(0);
+    select_mode(1);
+    now = UINT32_MAX - 2000;
+    send_frame(80);
+    now += 1050; // Allow for effect playback at 1 FPS.
+    send_frame(80); // Effects can send identical frames.
+    assert(rgb_matrix_direct_active_kb());
+
+    now += 4000;
+    assert(rgb_matrix_direct_active_kb());
+    send_frame(100); // A complete frame extends the timeout.
+    now += 4999;
+    assert(rgb_matrix_direct_active_kb());
+    pixels(0, 9, 60);
+    assert(send());
+    ++now;
+    assert(!rgb_matrix_direct_active_kb()); // A partial frame cannot extend the timeout.
+
+    // OpenRGB can restart with frames alone, using the previously selected mode.
+    send_frame(120);
+    assert(rgb_matrix_direct_active_kb());
+    rgb_matrix_direct_render_kb();
+    assert(output[107].r == 120);
+    now += 5000;
+    assert(rgb_matrix_direct_active_kb()); // A single complete update stays visible.
+    send_frame(140);
+    now += 5000;
+    assert(rgb_matrix_direct_active_kb()); // Widely spaced manual updates stay static.
+}
+
 static void test_mode_and_usb_lifecycle(void) {
     select_mode(0);
+    now += 5000;
     assert(rgb_matrix_direct_active_kb());
     rgb_matrix_direct_render_kb();
     assert(output[0].r == 0 && output[107].b == 0);
@@ -222,7 +254,8 @@ static void test_mode_and_usb_lifecycle(void) {
 int main(void) {
     test_discovery_and_passthrough();
     test_frames();
+    test_stream_returns_to_via();
     test_mode_and_usb_lifecycle();
-    puts("VialRGB discovery, 108 LED entries, frames, VIA routing and USB lifecycle passed");
+    puts("VialRGB discovery, 108 LED entries, frames, VIA routing, stream timeout and USB lifecycle passed");
     return 0;
 }

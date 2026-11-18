@@ -63,8 +63,11 @@ and the Effects Plugin (1.1).
    OpenRGB builds its 2D zone from the electrical matrix, so a few positions,
    such as large numpad keys, can differ from the printed layout.
 
-Direct and Off stay active until a keyboard lighting key or a VIA lighting
-change takes control, or until USB disconnects. Direct frames live only in RAM.
-The keyboard's onboard modes remain available through its usual controls and VIA.
+The keyboard resumes its onboard effect with the current VIA settings five
+seconds after the last complete frame of an OpenRGB animation. Two complete
+frames less than two seconds apart are treated as an animation. A single
+static update and explicit Off stay active until a keyboard lighting key or
+a VIA lighting change takes control, or until USB disconnects. Direct frames
+live only in RAM.
 
 Host protocol check: `sh util/keychron_vialrgb_test/run.sh`.

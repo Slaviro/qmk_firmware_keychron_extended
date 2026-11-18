@@ -5,6 +5,7 @@
 #include "hardware_id.h"
 #include "raw_hid.h"
 #include "rgb_matrix.h"
+#include "timer.h"
 #include "transport.h"
 #include "usb_device_state.h"
 #include "via.h"
@@ -25,6 +26,8 @@ enum {
     VIALRGB_EFFECT_DIRECT          = 1,
     VIALRGB_REPORT_SIZE            = 32,
     VIALRGB_LEDS_PER_PACKET        = (VIALRGB_REPORT_SIZE - 5) / 3,
+    VIALRGB_STREAM_FRAME_GAP_MS    = 2000,
+    VIALRGB_STREAM_TIMEOUT_MS      = 5000,
 };
 
 typedef enum {
@@ -38,6 +41,8 @@ static rgb_t         frames[2][RGB_MATRIX_LED_COUNT];
 static uint8_t       visible_frame;
 static uint16_t      next_led;
 static bool          frame_ready;
+static bool          stream_active;
+static uint32_t      last_frame_at;
 
 static bool usb_configured(void) {
     return get_transport() == TRANSPORT_USB && usb_device_state_get_configure_state() == USB_DEVICE_STATE_CONFIGURED;
@@ -45,9 +50,10 @@ static bool usb_configured(void) {
 
 static void select_output(output_mode_t mode) {
     if (output_mode != mode) {
-        output_mode = mode;
-        next_led    = 0;
-        frame_ready = false;
+        output_mode   = mode;
+        next_led      = 0;
+        frame_ready   = false;
+        stream_active = false;
     }
 }
 
@@ -155,6 +161,11 @@ static bool receive_pixels(const uint8_t *args) {
     }
     next_led = first + count;
     if (next_led == RGB_MATRIX_LED_COUNT) {
+        const uint32_t now = timer_read32();
+        const uint32_t gap = now - last_frame_at;
+        // Two close frames indicate an animation, even if their colors match.
+        stream_active = frame_ready && gap < (stream_active ? VIALRGB_STREAM_TIMEOUT_MS : VIALRGB_STREAM_FRAME_GAP_MS);
+        last_frame_at = now;
         visible_frame ^= 1;
         frame_ready = true;
         next_led    = 0;
@@ -220,6 +231,13 @@ bool rgb_matrix_direct_active_kb(void) {
     if (!usb_configured()) {
         keychron_vialrgb_release();
         return false;
+    }
+
+    if (stream_active && timer_elapsed32(last_frame_at) >= VIALRGB_STREAM_TIMEOUT_MS) {
+        // OpenRGB can restart the stream without selecting Direct again.
+        frame_ready   = false;
+        stream_active = false;
+        next_led      = 0;
     }
 
     return output_mode == OUTPUT_OFF || frame_ready;
