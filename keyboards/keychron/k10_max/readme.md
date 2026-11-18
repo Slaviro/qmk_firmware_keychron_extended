@@ -42,3 +42,26 @@ If you just want to remap keys, configure layers, or change lighting, you don't 
 
 Keychron Launcher works out of the box with no JSON import required, providing a simpler browser-based setup flow for supported boards. Safari and other non-Chromium browsers will not work with Keychron Launcher.
 
+
+## OpenRGB Effects over USB
+
+The `keychron/k10_max/ansi/rgb:keychron` build supports Direct mode through
+OpenRGB's VialRGB controller. Use Cable mode with matching releases of OpenRGB
+and the Effects Plugin (1.1).
+
+1. In OpenRGB, open **Settings → Manual Devices → Add** and select
+   **QMK VialRGB Device**. Enter USB VID `3434` and PID `0AA0` in hex.
+2. Rescan and use the **QMK VialRGB Device** entry. If the keyboard appears
+   twice, disable the **Keychron RGB QMK/ZMK Keyboard** detector in OpenRGB's
+   supported-device settings, then rescan. Keep VIA and Keychron Launcher
+   closed while streaming effects over the shared HID interface.
+3. In the Effects Plugin, select the keyboard zone and try **RainbowWave**.
+   Direct mode can also set different colors and brightness on individual LEDs.
+   OpenRGB builds its 2D zone from the electrical matrix, so a few positions,
+   such as large numpad keys, can differ from the printed layout.
+
+Direct and Off stay active until a keyboard lighting key or a VIA lighting
+change takes control, or until USB disconnects. Direct frames live only in RAM.
+The keyboard's onboard modes remain available through its usual controls and VIA.
+
+Host protocol check: `sh util/keychron_vialrgb_test/run.sh`.

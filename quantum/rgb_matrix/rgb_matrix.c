@@ -84,6 +84,10 @@ static const uint8_t rgb_matrix_flag_steps[] = RGB_MATRIX_FLAG_STEPS;
 #define RGB_MATRIX_FLAG_STEPS_COUNT ARRAY_SIZE(rgb_matrix_flag_steps)
 
 // internals
+#ifdef RGB_MATRIX_DIRECT_ENABLE
+// Keep host-controlled output outside the selectable and persistent effect IDs.
+#    define RGB_MATRIX_DIRECT_FRAME (UINT8_MAX - 1)
+#endif
 static bool            suspend_state      = false;
 static uint8_t         rgb_last_enable    = UINT8_MAX;
 static uint8_t         rgb_last_effect    = UINT8_MAX;
@@ -373,20 +377,39 @@ static void rgb_task_start(void) {
 
     // Set effect to be renedered
     rgb_current_effect = suspend_backlight || !rgb_matrix_config.enable ? 0 : rgb_matrix_config.mode;
+#ifdef RGB_MATRIX_DIRECT_ENABLE
+    if (!suspend_state && rgb_matrix_direct_active_kb()) {
+        rgb_current_effect = RGB_MATRIX_DIRECT_FRAME;
+    }
+#endif
 
     // next task
     rgb_task_state = RENDERING;
 }
 
 static void rgb_task_render(uint8_t effect) {
+#ifdef RGB_MATRIX_DIRECT_ENABLE
+    if (effect == RGB_MATRIX_DIRECT_FRAME) {
+        rgb_matrix_direct_render_kb();
+        rgb_task_state = FLUSHING;
+        return;
+    }
+#endif
+
     bool rendering         = false;
     rgb_effect_params.init = (effect != rgb_last_effect) || (rgb_matrix_config.enable != rgb_last_enable);
     // reload config if effect changed
     if (effect != rgb_last_effect) {
-        rgb_config_t rgb_cfg;
-        eeprom_read_block(&rgb_cfg, EECONFIG_RGB_MATRIX, sizeof(rgb_cfg));
-        rgb_matrix_config.hsv = rgb_cfg.hsv;
-        rgb_matrix_config.speed = rgb_cfg.speed;
+#ifdef RGB_MATRIX_DIRECT_ENABLE
+        // Direct never changed the underlying settings. Resume with their live values.
+        if (rgb_last_effect != RGB_MATRIX_DIRECT_FRAME)
+#endif
+        {
+            rgb_config_t rgb_cfg;
+            eeprom_read_block(&rgb_cfg, EECONFIG_RGB_MATRIX, sizeof(rgb_cfg));
+            rgb_matrix_config.hsv = rgb_cfg.hsv;
+            rgb_matrix_config.speed = rgb_cfg.speed;
+        }
     }
 
     if (rgb_effect_params.flags != rgb_matrix_config.flags) {
@@ -483,12 +506,23 @@ void rgb_matrix_task(void) {
 
     uint8_t effect = rgb_current_effect;
 
+#ifdef RGB_MATRIX_DIRECT_ENABLE
+    // Ownership can change after STARTING or before the prepared frame is flushed.
+    if (effect == RGB_MATRIX_DIRECT_FRAME && (rgb_task_state == RENDERING || rgb_task_state == FLUSHING) && !rgb_matrix_direct_active_kb()) {
+        rgb_task_state = STARTING;
+        return;
+    }
+#endif
+
     switch (rgb_task_state) {
         case STARTING:
             rgb_task_start();
             break;
         case RENDERING:
             rgb_task_render(effect);
+#ifdef RGB_MATRIX_DIRECT_ENABLE
+            if (effect == RGB_MATRIX_DIRECT_FRAME) break;
+#endif
             if (effect) {
                 if (rgb_task_state == FLUSHING) { // ensure we only draw basic indicators once rendering is finished
                     rgb_matrix_indicators();

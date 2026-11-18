@@ -163,6 +163,11 @@ uint8_t rgb_matrix_map_row_column_to_led(uint8_t row, uint8_t column, uint8_t *l
  */
 int rgb_matrix_led_index(int index);
 
+#ifdef RGB_MATRIX_DIRECT_ENABLE
+bool rgb_matrix_direct_active_kb(void);
+void rgb_matrix_direct_render_kb(void);
+#endif
+
 void rgb_matrix_set_color(int index, uint8_t red, uint8_t green, uint8_t blue);
 void rgb_matrix_set_color_all(uint8_t red, uint8_t green, uint8_t blue);
 
