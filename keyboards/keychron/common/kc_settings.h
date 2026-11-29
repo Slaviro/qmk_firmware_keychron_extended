@@ -4,7 +4,7 @@
 // Storage and VIA access for optional features that are switched on per board:
 //
 //   RIPPLE_ENABLE = yes             the Ripple lighting effects (see rgb/ripple.h)
-//   BACKLIGHT_TIMEOUT_ENABLE = yes  one backlight idle timeout for cable, Bluetooth and 2.4 GHz
+//   BACKLIGHT_TIMEOUT_ENABLE = yes  backlight idle timeout for wired and wireless modes
 //   HEATMAP_PLUS_ENABLE = yes       Typing Heatmap Plus mode, background brightness and color
 //
 // The settings live in Keychron's own EEPROM block (see eeconfig_kb.h) and in a second block at

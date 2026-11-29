@@ -16,6 +16,10 @@
 
 #pragma once
 
+#ifdef KC_SETTINGS_ENABLE
+#    include "eeconfig_kb.h"
+#endif
+
 /* I2C driver Configuration */
 #define I2C1_SCL_PIN B8
 #define I2C1_SDA_PIN B9

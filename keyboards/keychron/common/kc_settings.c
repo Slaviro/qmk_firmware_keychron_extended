@@ -3,6 +3,9 @@
 
 #include "quantum.h"
 #include "eeprom.h"
+#if defined(EECONFIG_KB_DATA_SIZE) && !defined(EECONFIG_BASE_KC_SETTINGS)
+#    error "KC_SETTINGS_ENABLE requires the board's config.h to #include \"eeconfig_kb.h\""
+#endif
 #include "eeconfig_kb.h"
 #include "kc_settings.h"
 
@@ -14,12 +17,21 @@
 #    include "typing_heatmap_plus.h"
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
-#    if !defined(LK_WIRELESS_ENABLE) && !defined(KC_BLUETOOTH_ENABLE)
-#        error "BACKLIGHT_TIMEOUT_ENABLE needs the Keychron wireless module (wireless.mk or bluetooth.mk)"
+#    if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
+#        include "transport.h"
+#        include "wireless.h"
+#        include "indicator.h"
+#    else
+#        if !defined(RGB_MATRIX_ENABLE) && !defined(LED_MATRIX_ENABLE)
+#            error "BACKLIGHT_TIMEOUT_ENABLE needs RGB_MATRIX_ENABLE or LED_MATRIX_ENABLE"
+#        endif
+#        ifdef RGB_MATRIX_ENABLE
+#            include "rgb_matrix.h"
+#        endif
+#        ifdef LED_MATRIX_ENABLE
+#            include "led_matrix.h"
+#        endif
 #    endif
-#    include "transport.h"
-#    include "wireless.h"
-#    include "indicator.h"
 #endif
 #ifdef VIA_ENABLE
 #    include "via.h"
@@ -85,6 +97,7 @@ uint8_t typing_heatmap_plus_mode;
 
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
 static uint8_t backlight_timeout_min = BACKLIGHT_TIMEOUT_DEFAULT_MIN;
+static void    backlight_timeout_apply_wired(void);
 #endif
 
 // ---------------------------------------------------------------------------
@@ -128,6 +141,9 @@ void kc_settings_save(void) {
 void kc_settings_reset(void) {
     kc_settings_defaults();
     kc_settings_save();
+#ifdef BACKLIGHT_TIMEOUT_ENABLE
+    backlight_timeout_apply_wired();
+#endif
 }
 
 // Read the main block. Settings that the stored version does not have keep their defaults.
@@ -197,6 +213,9 @@ void kc_settings_init(void) {
             }
             if (eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_VERSION)) != KC_TAIL_VERSION) kc_settings_save();
 #endif
+#ifdef BACKLIGHT_TIMEOUT_ENABLE
+            backlight_timeout_apply_wired();
+#endif
             return;
         // Carry the settings of an earlier version over to the current layout.
         case KC_SETTINGS_VERSION_C1:
@@ -222,6 +241,9 @@ void kc_settings_init(void) {
     kc_settings_split_ripple();
 #endif
     kc_settings_save();
+#ifdef BACKLIGHT_TIMEOUT_ENABLE
+    backlight_timeout_apply_wired();
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -233,6 +255,9 @@ static uint32_t backlight_timeout_ms(void) {
     return backlight_timeout_min ? backlight_timeout_min * 60000UL : UINT32_MAX;
 }
 
+#    if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
+static void backlight_timeout_apply_wired(void) {}
+
 // The wireless code asks these two hooks for the idle timeout: in cable mode and while a
 // wireless host is connected. Both return the same setting.
 uint32_t usb_backlight_timeout_ms(void) {
@@ -243,13 +268,33 @@ uint32_t connected_backlight_timeout_ms(void) {
     return backlight_timeout_ms();
 }
 
-#    ifdef VIA_ENABLE
+#        ifdef VIA_ENABLE
 // Make a changed setting take effect at once, in the states where the idle timeout is the one in force.
 static void backlight_timeout_apply(void) {
     if (get_transport() == TRANSPORT_USB || ((get_transport() & TRANSPORT_WIRELESS) && wireless_get_state() == WT_CONNECTED)) {
         indicator_set_backlit_timeout(backlight_timeout_ms());
     }
 }
+#        endif
+#    else
+static void backlight_timeout_apply_wired(void) {
+    const uint32_t timeout = backlight_timeout_ms();
+#        if defined(RGB_MATRIX_ENABLE) && defined(RGB_MATRIX_TIMEOUT) && (RGB_MATRIX_TIMEOUT > 0)
+    rgb_matrix_disable_timeout_set(timeout);
+    rgb_matrix_disable_time_reset();
+#        endif
+#        if defined(LED_MATRIX_ENABLE) && defined(LED_MATRIX_TIMEOUT) && (LED_MATRIX_TIMEOUT > 0)
+    led_matrix_disable_timeout_set(timeout);
+    led_matrix_disable_time_reset();
+#        endif
+    (void)timeout;
+}
+
+#        ifdef VIA_ENABLE
+static void backlight_timeout_apply(void) {
+    backlight_timeout_apply_wired();
+}
+#        endif
 #    endif
 #endif
 

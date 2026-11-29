@@ -41,23 +41,45 @@ OPT_DEFS += -DUSB_REPORT_INTERVAL_ENABLE
 SRC += $(KEYCHRON_COMMON_DIR)/usb_report_rate.c
 endif
 
-# The Ripple effect is built by rgb/rgb.mk, which is only used with Keychron's RGB module.
+# Custom RGB Matrix effects (Ripple and Typing Heatmap Plus) work on any RGB Matrix board,
+# with or without Keychron's Per-Key / Mixed RGB module (KEYCHRON_RGB_ENABLE).
 ifeq ($(strip $(RIPPLE_ENABLE)), yes)
-ifneq ($(strip $(RGB_MATRIX_ENABLE))$(strip $(KEYCHRON_RGB_ENABLE)), yesyes)
-$(error RIPPLE_ENABLE = yes needs an RGB Matrix board with KEYCHRON_RGB_ENABLE = yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE)), yes)
+$(error RIPPLE_ENABLE = yes needs RGB_MATRIX_ENABLE = yes)
 endif
-endif
-
-# One backlight idle timeout for cable, Bluetooth and 2.4 GHz, see kc_settings.h.
-ifeq ($(strip $(BACKLIGHT_TIMEOUT_ENABLE)), yes)
-OPT_DEFS += -DBACKLIGHT_TIMEOUT_ENABLE
+RGB_MATRIX_CUSTOM_KB = yes
+OPT_DEFS += -DRIPPLE_ENABLE
+SRC += $(KEYCHRON_COMMON_DIR)/rgb/ripple.c
+VPATH += $(KEYCHRON_COMMON_DIR)/rgb
 KC_SETTINGS_ENABLE = yes
 endif
 
 ifeq ($(strip $(HEATMAP_PLUS_ENABLE)), yes)
-ifneq ($(strip $(RGB_MATRIX_ENABLE))$(strip $(KEYCHRON_RGB_ENABLE)), yesyes)
-$(error HEATMAP_PLUS_ENABLE = yes needs an RGB Matrix board with KEYCHRON_RGB_ENABLE = yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE)), yes)
+$(error HEATMAP_PLUS_ENABLE = yes needs RGB_MATRIX_ENABLE = yes)
 endif
+RGB_MATRIX_CUSTOM_KB = yes
+OPT_DEFS += -DHEATMAP_PLUS_ENABLE
+SRC += $(KEYCHRON_COMMON_DIR)/rgb/typing_heatmap_plus.c
+VPATH += $(KEYCHRON_COMMON_DIR)/rgb
+KC_SETTINGS_ENABLE = yes
+endif
+
+# Backlight idle timeout for wired and wireless modes, see kc_settings.h.
+ifeq ($(strip $(BACKLIGHT_TIMEOUT_ENABLE)), yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE)), yes)
+ifneq ($(strip $(LED_MATRIX_ENABLE)), yes)
+$(error BACKLIGHT_TIMEOUT_ENABLE = yes needs RGB_MATRIX_ENABLE = yes or LED_MATRIX_ENABLE = yes)
+endif
+endif
+OPT_DEFS += -DBACKLIGHT_TIMEOUT_ENABLE
+ifeq ($(strip $(RGB_MATRIX_ENABLE)), yes)
+OPT_DEFS += -DRGB_MATRIX_TIMEOUT=RGB_MATRIX_TIMEOUT_INFINITE
+endif
+ifeq ($(strip $(LED_MATRIX_ENABLE)), yes)
+OPT_DEFS += -DLED_MATRIX_TIMEOUT=LED_MATRIX_TIMEOUT_INFINITE
+endif
+KC_SETTINGS_ENABLE = yes
 endif
 
 # Storage and VIA access for the optional lighting features.
