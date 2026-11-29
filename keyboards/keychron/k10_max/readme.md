@@ -45,8 +45,10 @@ Keychron Launcher works out of the box with no JSON import required, providing a
 ### Extended lighting for ANSI RGB
 
 Launcher uses the factory lighting IDs, including Per-Key RGB and Mixed RGB.
-For the extended effect list in Launcher, import the definition generated with
-`--launcher` on its [JSON configuration page](https://launcher.keychron.com/#/json).
+Building the firmware automatically generates `via_keychron_k10_max_ansi_rgb_keychron.json`
+(for VIA) and `via_keychron_k10_max_ansi_rgb_keychron_launcher.json` (for Keychron Launcher)
+via `util/keychron_gen_via_json.py`. For the extended effect list in Launcher, import the
+`_launcher.json` definition on its [JSON configuration page](https://launcher.keychron.com/#/json).
 For Ripple, Effect Speed controls wave speed and Color controls the background
 hue and saturation. Use the VIA definition from the same build to edit the wave
 shape, color, brightness, outline, and the backlight timeout.
