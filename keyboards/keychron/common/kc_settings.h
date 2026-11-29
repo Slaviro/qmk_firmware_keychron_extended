@@ -5,6 +5,7 @@
 //
 //   RIPPLE_ENABLE = yes             the Ripple lighting effects (see rgb/ripple.h)
 //   BACKLIGHT_TIMEOUT_ENABLE = yes  one backlight idle timeout for cable, Bluetooth and 2.4 GHz
+//   HEATMAP_PLUS_ENABLE = yes       Typing Heatmap Plus mode, background brightness and color
 //
 // The settings live in Keychron's own EEPROM block (see eeconfig_kb.h) and in a second block at
 // the end of the EEPROM (see eeconfig_kc_settings.h), so they do not depend on VIA being built
@@ -17,7 +18,10 @@
 
 // VIA value IDs on id_custom_channel.
 enum kc_settings_via_value {
-    id_backlight_timeout = 7,
+    id_backlight_timeout             = 7,
+    id_heatmap_background_brightness = 0x10,
+    id_heatmap_background_color      = 0x11,
+    id_heatmap_mode                  = 0x12,
 };
 
 // A Ripple setting's value ID is one of these added to the base of its effect.

@@ -19,4 +19,10 @@ SRC += $(RGB_MATRIX_DIR)/ripple.c
 KC_SETTINGS_ENABLE = yes
 endif
 
+ifeq ($(strip $(HEATMAP_PLUS_ENABLE)), yes)
+OPT_DEFS += -DHEATMAP_PLUS_ENABLE
+SRC += $(RGB_MATRIX_DIR)/typing_heatmap_plus.c
+KC_SETTINGS_ENABLE = yes
+endif
+
 

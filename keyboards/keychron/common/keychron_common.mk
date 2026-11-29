@@ -54,7 +54,13 @@ OPT_DEFS += -DBACKLIGHT_TIMEOUT_ENABLE
 KC_SETTINGS_ENABLE = yes
 endif
 
-# Storage and VIA access for the optional features above and for RIPPLE_ENABLE (rgb/rgb.mk).
+ifeq ($(strip $(HEATMAP_PLUS_ENABLE)), yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE))$(strip $(KEYCHRON_RGB_ENABLE)), yesyes)
+$(error HEATMAP_PLUS_ENABLE = yes needs an RGB Matrix board with KEYCHRON_RGB_ENABLE = yes)
+endif
+endif
+
+# Storage and VIA access for the optional lighting features.
 ifeq ($(strip $(KC_SETTINGS_ENABLE)), yes)
 OPT_DEFS += -DKC_SETTINGS_ENABLE
 SRC += $(KEYCHRON_COMMON_DIR)/kc_settings.c

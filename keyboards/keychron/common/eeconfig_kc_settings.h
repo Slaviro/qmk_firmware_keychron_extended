@@ -22,11 +22,14 @@
 //   0      version of the tail block
 //   1..9   ripple_config_t of Ripple Linear
 //   10     ripple_shape_config_t
-//   11..   free
-#ifdef RIPPLE_ENABLE
+//   11..12 Typing Heatmap Plus storage tag and version
+//   13..15 Typing Heatmap Plus background HSV
+//   16     Typing Heatmap Plus mode (since version 2)
+//   17..   free
+#if defined(RIPPLE_ENABLE) || defined(HEATMAP_PLUS_ENABLE)
 #    define KC_SETTINGS_TAIL_SIZE 32
 #    ifdef DYNAMIC_KEYMAP_EEPROM_MAX_ADDR
-#        error "RIPPLE_ENABLE keeps settings at the end of the EEPROM and sets DYNAMIC_KEYMAP_EEPROM_MAX_ADDR itself"
+#        error "Keychron lighting settings reserve the end of EEPROM and set DYNAMIC_KEYMAP_EEPROM_MAX_ADDR"
 #    endif
 #    define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR (TOTAL_EEPROM_BYTE_COUNT - 1 - KC_SETTINGS_TAIL_SIZE)
 #endif

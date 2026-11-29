@@ -10,6 +10,9 @@
 #    include "rgb_matrix.h"
 #    include "ripple.h"
 #endif
+#ifdef HEATMAP_PLUS_ENABLE
+#    include "typing_heatmap_plus.h"
+#endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
 #    if !defined(LK_WIRELESS_ENABLE) && !defined(KC_BLUETOOTH_ENABLE)
 #        error "BACKLIGHT_TIMEOUT_ENABLE needs the Keychron wireless module (wireless.mk or bluetooth.mk)"
@@ -44,10 +47,18 @@ enum {
 
 // Offsets in the tail block, see eeconfig_kc_settings.h.
 enum {
-    KC_TAIL_OFFSET_VERSION = 0,
-    KC_TAIL_OFFSET_RIPPLE  = 1,  // 9 bytes: Ripple Linear
-    KC_TAIL_OFFSET_SHAPES  = 10, // ripple_shape_config_t
-    KC_TAIL_OFFSET_FREE    = 11,
+    KC_TAIL_OFFSET_VERSION    = 0,
+    KC_TAIL_OFFSET_RIPPLE     = 1,  // 9 bytes: Ripple Linear
+    KC_TAIL_OFFSET_SHAPES     = 10, // ripple_shape_config_t
+    KC_TAIL_OFFSET_RIPPLE_END = 11,
+#ifdef HEATMAP_PLUS_ENABLE
+    KC_TAIL_OFFSET_HEATMAP_TAG = KC_TAIL_OFFSET_RIPPLE_END,
+    KC_TAIL_OFFSET_HEATMAP_HSV = 13,
+    KC_TAIL_OFFSET_HEATMAP_MODE = 16,
+    KC_TAIL_OFFSET_FREE         = 17,
+#else
+    KC_TAIL_OFFSET_FREE = KC_TAIL_OFFSET_RIPPLE_END,
+#endif
 };
 
 #define KC_SETTINGS_ADDR(offset) ((uint8_t *)(uintptr_t)(EECONFIG_BASE_KC_SETTINGS + (offset)))
@@ -55,9 +66,21 @@ enum {
 #ifdef RIPPLE_ENABLE
 _Static_assert(sizeof(ripple_config_t) == KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, "ripple_config_t must fit its place in the stored layout");
 _Static_assert(sizeof(ripple_config_t) == KC_TAIL_OFFSET_SHAPES - KC_TAIL_OFFSET_RIPPLE, "ripple_config_t must fit its place in the tail block");
-_Static_assert(sizeof(ripple_shape_config_t) == KC_TAIL_OFFSET_FREE - KC_TAIL_OFFSET_SHAPES && KC_TAIL_OFFSET_FREE <= KC_SETTINGS_TAIL_SIZE, "ripple_shape_config_t must fit its place in the tail block");
+_Static_assert(sizeof(ripple_shape_config_t) == KC_TAIL_OFFSET_RIPPLE_END - KC_TAIL_OFFSET_SHAPES, "ripple_shape_config_t must fit its place in the tail block");
+#endif
+#if defined(RIPPLE_ENABLE) || defined(HEATMAP_PLUS_ENABLE)
 #    define KC_TAIL_ADDR(offset) ((uint8_t *)(uintptr_t)(TOTAL_EEPROM_BYTE_COUNT - KC_SETTINGS_TAIL_SIZE + (offset)))
+_Static_assert(KC_TAIL_OFFSET_FREE <= KC_SETTINGS_TAIL_SIZE, "Lighting settings must fit in the tail block");
 _Static_assert(DYNAMIC_KEYMAP_EEPROM_MAX_ADDR < TOTAL_EEPROM_BYTE_COUNT - KC_SETTINGS_TAIL_SIZE, "VIA's macros must end before the tail block");
+#endif
+
+#ifdef HEATMAP_PLUS_ENABLE
+// Version 1 stored only the background. Ripple has a separate version at offset zero.
+enum { KC_HEATMAP_TAG = 0x48, KC_HEATMAP_VERSION_BACKGROUND = 1, KC_HEATMAP_VERSION = 2 };
+_Static_assert(KC_TAIL_OFFSET_HEATMAP_HSV - KC_TAIL_OFFSET_HEATMAP_TAG == 2, "Heatmap tag must fit its place in the tail block");
+_Static_assert(sizeof(hsv_t) == KC_TAIL_OFFSET_HEATMAP_MODE - KC_TAIL_OFFSET_HEATMAP_HSV, "Heatmap HSV must fit its place in the tail block");
+hsv_t   typing_heatmap_plus_background;
+uint8_t typing_heatmap_plus_mode;
 #endif
 
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
@@ -69,6 +92,10 @@ static uint8_t backlight_timeout_min = BACKLIGHT_TIMEOUT_DEFAULT_MIN;
 // ---------------------------------------------------------------------------
 
 static void kc_settings_defaults(void) {
+#ifdef HEATMAP_PLUS_ENABLE
+    typing_heatmap_plus_background = (hsv_t){0};
+    typing_heatmap_plus_mode       = HEATMAP_PLUS_THERMAL;
+#endif
 #ifdef RIPPLE_ENABLE
     ripple_config_defaults(RIPPLE_LINEAR);
     ripple_config_defaults(RIPPLE_ROUND);
@@ -89,6 +116,12 @@ void kc_settings_save(void) {
 #endif
 #ifdef BACKLIGHT_TIMEOUT_ENABLE
     eeprom_update_byte(KC_SETTINGS_ADDR(KC_OFFSET_TIMEOUT), backlight_timeout_min);
+#endif
+#ifdef HEATMAP_PLUS_ENABLE
+    eeprom_update_block(&typing_heatmap_plus_background, KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_HSV), sizeof(typing_heatmap_plus_background));
+    eeprom_update_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_MODE), typing_heatmap_plus_mode);
+    eeprom_update_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_TAG), KC_HEATMAP_TAG);
+    eeprom_update_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_TAG + 1), KC_HEATMAP_VERSION);
 #endif
 }
 
@@ -134,6 +167,18 @@ void kc_settings_init(void) {
     switch (version) {
         case KC_SETTINGS_VERSION:
             kc_settings_load(KC_OFFSET_TIMEOUT - KC_OFFSET_RIPPLE, KC_OFFSET_TIMEOUT);
+#ifdef HEATMAP_PLUS_ENABLE
+            if (eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_TAG)) == KC_HEATMAP_TAG) {
+                const uint8_t heatmap_version = eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_TAG + 1));
+                if (heatmap_version == KC_HEATMAP_VERSION_BACKGROUND || heatmap_version == KC_HEATMAP_VERSION) {
+                    eeprom_read_block(&typing_heatmap_plus_background, KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_HSV), sizeof(typing_heatmap_plus_background));
+                }
+                if (heatmap_version == KC_HEATMAP_VERSION) {
+                    const uint8_t mode = eeprom_read_byte(KC_TAIL_ADDR(KC_TAIL_OFFSET_HEATMAP_MODE));
+                    if (mode < HEATMAP_PLUS_MODE_COUNT) typing_heatmap_plus_mode = mode;
+                }
+            }
+#endif
 #ifdef RIPPLE_ENABLE
             ripple_config_sanitize(RIPPLE_ROUND);
             // What the stored tail block does not have keeps its defaults from kc_settings_load().
@@ -340,6 +385,19 @@ static bool kc_settings_set(uint8_t value_id, uint8_t *value) {
     if (effect < RIPPLE_EFFECT_COUNT) return kc_settings_set_ripple(effect, value_id & KC_VIA_RIPPLE_VALUE_MASK, value);
 #    endif
     switch (value_id) {
+#    ifdef HEATMAP_PLUS_ENABLE
+        case id_heatmap_mode:
+            if (value[0] >= HEATMAP_PLUS_MODE_COUNT) return false;
+            typing_heatmap_plus_mode = value[0];
+            return true;
+        case id_heatmap_background_brightness:
+            typing_heatmap_plus_background.v = value[0];
+            return true;
+        case id_heatmap_background_color:
+            typing_heatmap_plus_background.h = value[0];
+            typing_heatmap_plus_background.s = value[1];
+            return true;
+#    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE
         case id_backlight_timeout:
             backlight_timeout_min = value[0] > BACKLIGHT_TIMEOUT_MAX_MIN ? BACKLIGHT_TIMEOUT_MAX_MIN : value[0];
@@ -357,6 +415,18 @@ static bool kc_settings_get(uint8_t value_id, uint8_t *value) {
     if (effect < RIPPLE_EFFECT_COUNT) return kc_settings_get_ripple(effect, value_id & KC_VIA_RIPPLE_VALUE_MASK, value);
 #    endif
     switch (value_id) {
+#    ifdef HEATMAP_PLUS_ENABLE
+        case id_heatmap_mode:
+            value[0] = typing_heatmap_plus_mode;
+            return true;
+        case id_heatmap_background_brightness:
+            value[0] = typing_heatmap_plus_background.v;
+            return true;
+        case id_heatmap_background_color:
+            value[0] = typing_heatmap_plus_background.h;
+            value[1] = typing_heatmap_plus_background.s;
+            return true;
+#    endif
 #    ifdef BACKLIGHT_TIMEOUT_ENABLE
         case id_backlight_timeout:
             value[0] = backlight_timeout_min;

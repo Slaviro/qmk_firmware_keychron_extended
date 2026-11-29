@@ -25,6 +25,9 @@ RGB_MATRIX_EFFECT(MIXED_RGB)
 RGB_MATRIX_EFFECT(RIPPLE_LINEAR)
 RGB_MATRIX_EFFECT(RIPPLE_ROUND)
 #    endif
+#    ifdef HEATMAP_PLUS_ENABLE
+RGB_MATRIX_EFFECT(TYPING_HEATMAP_PLUS)
+#    endif
 
 #    ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
 
@@ -47,6 +50,14 @@ bool RIPPLE_LINEAR(effect_params_t *params) {
 bool RIPPLE_ROUND(effect_params_t *params) {
     extern bool ripple_round_effect(effect_params_t * params);
     return ripple_round_effect(params);
+}
+#        endif
+
+#        ifdef HEATMAP_PLUS_ENABLE
+#            include "typing_heatmap_plus.h"
+
+bool TYPING_HEATMAP_PLUS(effect_params_t *params) {
+    return typing_heatmap_plus_effect(params);
 }
 #        endif
 
