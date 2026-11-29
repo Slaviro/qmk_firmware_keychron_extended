@@ -22,17 +22,19 @@
 // while under steady typing the colours keep moving round the wheel instead of every fresh
 // wave starting them over.
 //
-// The single-wave effects have one front under way at a time. A key pressed while a front is
-// still crossing the keyboard waits: its wave starts at the moment that front gets to the far
-// end. Only the newest such press is kept, so the waves cannot fall further and further behind
-// the typing, and the last key pressed always gets its wave. No wave is ever cut short.
+// The single-wave effects start a new front on each press. The previous front stops in place
+// and the light it has already drawn fades out. Only the newest front continues to spread.
 
 #    ifndef RGB_MATRIX_SPLASH_WAVES
 #        define RGB_MATRIX_SPLASH_WAVES 24
 #    endif
 
+#    define SPLASH_FADE_MS 80
+
 typedef struct {
-    uint32_t start;  // g_rgb_timer value at which the wave set off
+    uint32_t start;       // g_rgb_timer value at which the wave set off
+    uint16_t stopped_age; // UINT16_MAX while the front is still moving
+    uint16_t stopped_distance;
     uint8_t  x;
     uint8_t  y;
     uint8_t  reach;  // distance from the key to the farthest corner of the keyboard
@@ -40,15 +42,25 @@ typedef struct {
     bool     active;
 } splash_wave_t;
 
-static splash_wave_t splash_waves[RGB_MATRIX_SPLASH_WAVES];
-static uint8_t       splash_next       = 0; // slot the next wave goes into; also the oldest slot
-static uint8_t       splash_last       = 0; // slot of the newest wave, if that slot still holds one
-static uint32_t      splash_last_seen  = 0; // press time of the newest key press already handled
-static uint8_t       splash_seen_count = 0; // number of presses handled that share that press time
-static uint32_t      splash_last_frame = 0;
-// Single-wave effects: the key press waiting for the front under way to finish.
-static bool    splash_waiting = false;
-static uint8_t splash_waiting_x, splash_waiting_y;
+typedef struct {
+    splash_wave_t waves[RGB_MATRIX_SPLASH_WAVES];
+    uint8_t       next; // next slot to use, replacing the oldest wave
+    uint8_t       last;
+    uint32_t      last_seen; // press time of the newest press already handled
+    uint8_t       seen_count; // number of handled presses sharing that time
+    uint32_t      last_frame;
+} splash_state_t;
+
+typedef struct {
+    int32_t travel; // negative when the wave draws nothing
+    uint8_t opacity;
+} splash_sample_t;
+
+#    ifdef RGB_MATRIX_REGIONS_ENABLE
+static splash_state_t splash_states[2];
+#    else
+static splash_state_t splash_states[1];
+#    endif
 
 // The front moves this many 1/256 of an LED coordinate unit per millisecond. In whole units the
 // distance is scale16by8(age, speed + 1), what effect_runner_reactive_splash() makes of the hit
@@ -70,157 +82,151 @@ static uint16_t splash_travel(uint32_t age_ms) {
     return splash_travel_fine(age_ms) >> 8;
 }
 
-static void splash_reset(uint32_t now) {
-    for (uint8_t w = 0; w < RGB_MATRIX_SPLASH_WAVES; w++) splash_waves[w].active = false;
-    splash_last_seen  = now;
-    splash_seen_count = 0;
-    splash_last_frame = now;
-    splash_waiting    = false;
+static void splash_reset(splash_state_t* state, uint32_t now) {
+    for (uint8_t w = 0; w < RGB_MATRIX_SPLASH_WAVES; w++) state->waves[w].active = false;
+    state->last_seen  = now;
+    state->seen_count = 0;
+    state->last_frame = now;
 }
 
-// Fill travel[] with splash_travel_fine() of every wave at the given time; negative for a slot
-// that holds no wave.
-static void splash_travels(uint32_t time, int32_t* travel) {
+static void splash_sample(const splash_state_t* state, uint32_t time, splash_sample_t* samples) {
     for (uint8_t w = 0; w < RGB_MATRIX_SPLASH_WAVES; w++) {
-        const splash_wave_t* wave = &splash_waves[w];
-        travel[w]                 = wave->active && time >= wave->start ? (int32_t)splash_travel_fine(time - wave->start) : -1;
+        const splash_wave_t* wave = &state->waves[w];
+        splash_sample_t*     sample = &samples[w];
+        sample->travel              = -1;
+        if (!wave->active || time < wave->start) continue;
+
+        const uint32_t age = time - wave->start;
+        if (wave->stopped_age != UINT16_MAX && age >= wave->stopped_age) {
+            const uint32_t fade_age = age - wave->stopped_age;
+            if (fade_age >= SPLASH_FADE_MS) continue;
+            sample->travel  = (int32_t)wave->stopped_distance << 8;
+            sample->opacity = UINT8_MAX - (fade_age * UINT8_MAX / SPLASH_FADE_MS);
+        } else if (age < UINT16_MAX) {
+            const uint32_t travel = splash_travel_fine(age);
+            // The light dies out within 255 units behind the front.
+            if ((travel >> 8) <= (uint32_t)wave->reach + UINT8_MAX) {
+                sample->travel  = travel;
+                sample->opacity = UINT8_MAX;
+            }
+        }
     }
 }
 
-// The colour at x, y: that of the wave whose front went past there last; v is 0 where no wave
-// lights that spot. The wave is chosen by the unrounded distances. The gap between two waves
-// in those stays the same from frame to frame, so an LED that two waves light equally does
-// not flip between their colours.
-static hsv_t splash_colour_at(uint8_t x, uint8_t y, const int32_t* travel, reactive_splash_f effect_func) {
+// Use the brightest wave at each LED. For moving waves the precise distance behind the front
+// decides their order, so overlap does not change the colour at an LED as waves advance together.
+static hsv_t splash_colour_at(const splash_state_t* state, uint8_t x, uint8_t y, const splash_sample_t* samples, reactive_splash_f effect_func) {
     hsv_t hsv = rgb_matrix_config.hsv;
     hsv.v     = 0;
 
-    int32_t least = INT32_MAX; // how far behind its front the chosen wave has this spot
-    uint8_t best  = 0, best_dist = 0;
-    int16_t best_dx = 0, best_dy = 0;
+    uint32_t brightest = 0;
+    uint8_t  best = 0, best_dist = 0;
+    int16_t  best_dx = 0, best_dy = 0;
     for (uint8_t w = 0; w < RGB_MATRIX_SPLASH_WAVES; w++) {
-        if (travel[w] < 0) continue;
-        int16_t dx     = (int16_t)x - splash_waves[w].x;
-        int16_t dy     = (int16_t)y - splash_waves[w].y;
+        if (samples[w].travel < 0) continue;
+        int16_t dx     = (int16_t)x - state->waves[w].x;
+        int16_t dy     = (int16_t)y - state->waves[w].y;
         uint8_t dist   = sqrt16(dx * dx + dy * dy);
-        int32_t behind = travel[w] - ((int32_t)dist << 8);
-        if (behind < 0 || behind >= least) continue;
-        least     = behind;
+        int32_t behind = samples[w].travel - ((int32_t)dist << 8);
+        const int32_t fade_distance = (int32_t)UINT8_MAX << 8;
+        if (behind < 0 || behind >= fade_distance) continue;
+        const uint32_t brightness = (fade_distance - behind) * samples[w].opacity;
+        if (brightness <= brightest) continue;
+        brightest = brightness;
         best      = w;
         best_dist = dist;
         best_dx   = dx;
         best_dy   = dy;
     }
-    if (least == INT32_MAX) return hsv;
+    if (!brightest) return hsv;
 
-    hsv = effect_func(hsv, best_dx, best_dy, best_dist, travel[best] >> 8);
-    hsv.h += splash_waves[best].hue;
+    hsv = effect_func(hsv, best_dx, best_dy, best_dist, samples[best].travel >> 8);
+    hsv.h += state->waves[best].hue;
+    if (samples[best].opacity != UINT8_MAX) hsv.v = scale8(hsv.v, samples[best].opacity);
     return hsv;
 }
 
-static void splash_start(uint8_t x, uint8_t y, uint32_t time, reactive_splash_f effect_func) {
-    splash_wave_t* wave = &splash_waves[splash_next];
+static void splash_start(splash_state_t* state, uint8_t x, uint8_t y, uint32_t time, bool single, reactive_splash_f effect_func) {
+    splash_wave_t* previous     = &state->waves[state->last];
+    const uint32_t previous_age = time - previous->start;
+    if (single && previous->active && previous_age < UINT16_MAX) {
+        previous->stopped_age      = previous_age;
+        previous->stopped_distance = splash_travel(previous_age);
+    }
+
+    splash_wave_t* wave = &state->waves[state->next];
     wave->active        = false; // the slot may still hold the oldest wave: that one ends here
     wave->x             = x;
     wave->y             = y;
 
     // The wave carries on from the colour the other waves show on the key at this moment.
-    int32_t travel[RGB_MATRIX_SPLASH_WAVES];
-    splash_travels(time, travel);
-    const hsv_t shown = splash_colour_at(x, y, travel, effect_func);
+    splash_sample_t samples[RGB_MATRIX_SPLASH_WAVES];
+    splash_sample(state, time, samples);
+    const hsv_t shown = splash_colour_at(state, x, y, samples, effect_func);
     wave->hue         = shown.v ? shown.h - rgb_matrix_config.hsv.h : 0;
 
-    wave->start = time;
+    wave->start       = time;
+    wave->stopped_age = UINT16_MAX;
     // LED coordinates span 0..224 by 0..64.
     int16_t far_x = x > 112 ? x : 224 - x;
     int16_t far_y = y > 32 ? y : 64 - y;
     wave->reach   = sqrt16(far_x * far_x + far_y * far_y);
     wave->active  = true;
-    splash_last   = splash_next;
-    splash_next   = (splash_next + 1) % RGB_MATRIX_SPLASH_WAVES;
-}
-
-// Is the front of the newest wave still on its way across the keyboard at the given time?
-static bool splash_front_under_way(uint32_t time) {
-    const splash_wave_t* last = &splash_waves[splash_last];
-    return last->active && time >= last->start && splash_travel(time - last->start) < last->reach;
-}
-
-// Single-wave effects: start the wave of the waiting key press if the front it waits for has
-// got to the far end by the given time. The wave sets off at the moment the front arrived, not
-// at the frame that notices it, so that waves follow each other at an even pace.
-static void splash_start_waiting(uint32_t time, reactive_splash_f effect_func) {
-    if (!splash_waiting || splash_front_under_way(time)) return;
-    const splash_wave_t* last    = &splash_waves[splash_last];
-    uint32_t             arrived = time;
-    if (last->active) {
-        // the first millisecond at which splash_travel() is no less than the reach
-        arrived = last->start + (((uint32_t)last->reach << 8) + splash_pace() - 1) / splash_pace();
-        if (arrived > time) arrived = time;
-    }
-    splash_waiting = false;
-    splash_start(splash_waiting_x, splash_waiting_y, arrived, effect_func);
+    state->last   = state->next;
+    state->next   = (state->next + 1) % RGB_MATRIX_SPLASH_WAVES;
 }
 
 // Start waves for key presses that arrived since the previous frame. The tracker counts a
 // press from the frame before it, so presses made between the same two frames share a press
 // time; they are told apart by their number.
-static void splash_collect(uint32_t now, bool single, reactive_splash_f effect_func) {
+static void splash_collect(splash_state_t* state, uint32_t now, bool single, reactive_splash_f effect_func) {
     uint8_t at_last_seen = 0;
     for (uint8_t j = 0; j < g_last_hit_tracker.count; j++) {
         uint16_t tick = g_last_hit_tracker.tick[j];
         // Old entries can linger in the tracker with a stale tick; only fresh presses start waves.
         if (tick > 250 || tick > now) continue;
         uint32_t pressed_at = now - tick;
-        if (pressed_at < splash_last_seen) continue;
-        if (pressed_at == splash_last_seen) {
-            if (++at_last_seen <= splash_seen_count) continue;
-            splash_seen_count = at_last_seen;
+        if (pressed_at < state->last_seen) continue;
+        if (pressed_at == state->last_seen) {
+            if (++at_last_seen <= state->seen_count) continue;
+            state->seen_count = at_last_seen;
         } else {
-            splash_last_seen  = pressed_at;
-            splash_seen_count = at_last_seen = 1;
+            state->last_seen  = pressed_at;
+            state->seen_count = at_last_seen = 1;
         }
 
-        if (single) {
-            splash_start_waiting(pressed_at, effect_func);
-            if (splash_front_under_way(pressed_at)) {
-                splash_waiting   = true;
-                splash_waiting_x = g_last_hit_tracker.x[j];
-                splash_waiting_y = g_last_hit_tracker.y[j];
-                continue;
-            }
-        }
-        splash_start(g_last_hit_tracker.x[j], g_last_hit_tracker.y[j], pressed_at, effect_func);
+        splash_start(state, g_last_hit_tracker.x[j], g_last_hit_tracker.y[j], pressed_at, single, effect_func);
     }
-    if (single) splash_start_waiting(now, effect_func);
 }
 
 // single: one wave front at a time; see the top of the file.
 bool effect_runner_splash(bool single, effect_params_t* params, reactive_splash_f effect_func) {
     RGB_MATRIX_USE_LIMITS(led_min, led_max);
 
+#    ifdef RGB_MATRIX_REGIONS_ENABLE
+    splash_state_t* state = &splash_states[rgb_matrix_get_render_region() == 1];
+#    else
+    splash_state_t* state = &splash_states[0];
+#    endif
     const uint32_t now = g_rgb_timer;
-    if (params->init || now < splash_last_frame) {
+    if (params->init || now < state->last_frame) {
         // Effect just selected, or the timer restarted (wake from sleep): forget everything.
-        splash_reset(now);
+        splash_reset(state, now);
     }
     if (params->iter == 0) {
-        splash_collect(now, single, effect_func);
-        splash_last_frame = now;
+        splash_collect(state, now, single, effect_func);
+        state->last_frame = now;
     }
 
+    splash_sample_t samples[RGB_MATRIX_SPLASH_WAVES];
+    splash_sample(state, now, samples);
     for (uint8_t w = 0; w < RGB_MATRIX_SPLASH_WAVES; w++) {
-        if (!splash_waves[w].active) continue;
-        const uint32_t age = now - splash_waves[w].start;
-        // A splash fades over 255 units behind its front; after that it draws nothing anywhere.
-        if (splash_travel(age) > (uint16_t)splash_waves[w].reach + 255 || age >= UINT16_MAX) splash_waves[w].active = false;
+        if (samples[w].travel < 0) state->waves[w].active = false;
     }
-    int32_t travel[RGB_MATRIX_SPLASH_WAVES];
-    splash_travels(now, travel);
 
     for (uint8_t i = led_min; i < led_max; i++) {
         RGB_MATRIX_TEST_LED_FLAGS();
-        hsv_t hsv = splash_colour_at(g_led_config.point[i].x, g_led_config.point[i].y, travel, effect_func);
+        hsv_t hsv = splash_colour_at(state, g_led_config.point[i].x, g_led_config.point[i].y, samples, effect_func);
         hsv.v     = scale8(hsv.v, rgb_matrix_config.hsv.v);
         rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
