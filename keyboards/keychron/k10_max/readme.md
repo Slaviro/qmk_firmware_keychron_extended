@@ -42,3 +42,11 @@ If you just want to remap keys, configure layers, or change lighting, you don't 
 
 Keychron Launcher works out of the box with no JSON import required, providing a simpler browser-based setup flow for supported boards. Safari and other non-Chromium browsers will not work with Keychron Launcher.
 
+### Extended lighting for ANSI RGB
+
+Launcher uses the factory lighting IDs, including Per-Key RGB and Mixed RGB.
+For the extended effect list in Launcher, import the definition generated with
+`--launcher` on its [JSON configuration page](https://launcher.keychron.com/#/json).
+For Ripple, Effect Speed controls wave speed and Color controls the background
+hue and saturation. Use the VIA definition from the same build to edit the wave
+shape, color, brightness, outline, and the backlight timeout.

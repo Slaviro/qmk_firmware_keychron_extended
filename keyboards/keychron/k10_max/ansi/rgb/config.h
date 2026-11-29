@@ -27,6 +27,7 @@
 
 /* RGB Matrix Configuration */
 #    define RGB_MATRIX_LED_COUNT 108
+#    define KEYCHRON_RGB_HOST_MODES "k10_max_rgb_host_modes.inc"
 
 /* Indications */
 #    define NUM_LOCK_INDEX 37

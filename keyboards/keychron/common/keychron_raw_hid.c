@@ -20,6 +20,9 @@
 #include "raw_hid.h"
 #include "version.h"
 #include "language.h"
+#if defined(VIA_ENABLE) && defined(KEYCHRON_RGB_HOST_MODES)
+#    include "rgb/rgb_host_modes.h"
+#endif
 #ifdef FACTORY_TEST_ENABLE
 #    include "factory_test.h"
 #endif
@@ -138,6 +141,14 @@ bool kc_raw_hid_rx(uint8_t src, uint8_t *data, uint8_t length) {
 
     switch (data[0]) {
 #    ifdef VIA_ENABLE
+#        ifdef KEYCHRON_RGB_HOST_MODES
+        case id_custom_get_value:
+        case id_custom_set_value:
+            if (!kc_rgb_matrix_via_command(data, length)) {
+                return false;
+            }
+            break;
+#        endif
         case id_get_protocol_version:
             if (src != RAW_HID_SRC_USB) {
                 data[3] = VENDOR_ID >> 8;
