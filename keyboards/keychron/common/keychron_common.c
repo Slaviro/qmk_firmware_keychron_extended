@@ -30,6 +30,12 @@
 #ifdef LED_MATRIX_ENABLE
 #    include "led_matrix.h"
 #endif
+#ifdef RGB_MATRIX_ENABLE
+#    include "rgb_matrix.h"
+#endif
+#ifdef HEATMAP_PLUS_ENABLE
+#    include "typing_heatmap_plus.h"
+#endif
 #include "config.h"
 #include "usb_descriptor.h"
 #include "raw_hid.h"
@@ -391,5 +397,21 @@ bool led_update_kb(led_t led_state) {
     }
 
     return res;
+}
+#endif
+
+#if defined(RGB_MATRIX_ENABLE) && ((defined(KEYCHRON_RGB_ENABLE) && defined(EECONFIG_SIZE_CUSTOM_RGB)) || defined(HEATMAP_PLUS_ENABLE))
+void rgb_matrix_handle_key_event_kb(uint8_t row, uint8_t col, bool pressed) {
+    if (!pressed) return;
+
+#    if defined(KEYCHRON_RGB_ENABLE) && defined(EECONFIG_SIZE_CUSTOM_RGB)
+    extern void mixed_rgb_handle_key_event(uint8_t row, uint8_t col);
+    mixed_rgb_handle_key_event(row, col);
+#    endif
+#    ifdef HEATMAP_PLUS_ENABLE
+    if (rgb_matrix_config.mode == RGB_MATRIX_CUSTOM_TYPING_HEATMAP_PLUS) {
+        typing_heatmap_plus_keypress(row, col);
+    }
+#    endif
 }
 #endif
