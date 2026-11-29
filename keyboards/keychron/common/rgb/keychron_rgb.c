@@ -18,6 +18,7 @@
 #include "raw_hid.h"
 #include "keychron_common.h"
 #include "keychron_rgb_type.h"
+#include "rgb_host_modes.h"
 #include "eeconfig_kb.h"
 #include "nvm_eeprom_eeconfig_internal.h"
 #include "eeprom.h"
@@ -92,12 +93,12 @@ void eeconfig_reset_custom_rgb(void) {
 
     memset(effect_list, 0, sizeof(effect_list));
 
-    effect_list[0][0].effect = 5;
+    effect_list[0][0].effect = kc_rgb_host_to_matrix(5);
     effect_list[0][0].sat    = 255;
     effect_list[0][0].speed  = 127;
     effect_list[0][0].time   = 5000;
 
-    effect_list[1][0].effect = 2;
+    effect_list[1][0].effect = kc_rgb_host_to_matrix(2);
     effect_list[1][0].hue    = 0;
     effect_list[1][0].sat    = 255;
     effect_list[1][0].speed  = 127;
@@ -243,10 +244,10 @@ static bool mixed_rgb_get_effect_list(uint8_t *data) {
     uint8_t start  = data[1];
     uint8_t count  = data[2];
 
-    if (count > 3 || region > EFFECT_LAYERS || start + count > EFFECTS_PER_LAYER) return false;
+    if (count > 3 || region >= EFFECT_LAYERS || start + count > EFFECTS_PER_LAYER) return false;
 
     for (uint8_t i = 0; i < count; i++) {
-        data[1 + i * EFFECT_DATA_LEN] = effect_list[region][start + i].effect;
+        data[1 + i * EFFECT_DATA_LEN] = kc_rgb_matrix_to_host(effect_list[region][start + i].effect);
         data[2 + i * EFFECT_DATA_LEN] = effect_list[region][start + i].hue;
         data[3 + i * EFFECT_DATA_LEN] = effect_list[region][start + i].sat;
         data[4 + i * EFFECT_DATA_LEN] = effect_list[region][start + i].speed;
@@ -256,18 +257,21 @@ static bool mixed_rgb_get_effect_list(uint8_t *data) {
     return true;
 }
 
-bool mixed_rgb_set_effect_list(uint8_t *data) {
+static bool mixed_rgb_set_effect_list_with_ids(uint8_t *data, bool host_ids) {
     uint8_t region = data[0];
     uint8_t start  = data[1];
     uint8_t count  = data[2];
 
-    if (count > 3 || region > EFFECT_LAYERS || start + count > EFFECTS_PER_LAYER) return false;
+    uint8_t effects[3];
+    if (count > sizeof(effects) || region >= EFFECT_LAYERS || start + count > EFFECTS_PER_LAYER) return false;
     for (uint8_t i = 0; i < count; i++) {
-        if (data[3 + i * EFFECT_DATA_LEN] >= RGB_MATRIX_CUSTOM_MIXED_RGB) return false;
+        uint8_t effect = data[3 + i * EFFECT_DATA_LEN];
+        effects[i] = host_ids ? kc_rgb_host_to_matrix(effect) : effect;
+        if (effects[i] >= RGB_MATRIX_CUSTOM_MIXED_RGB) return false;
     }
 
     for (uint8_t i = 0; i < count; i++) {
-        effect_list[region][start + i].effect = data[3 + i * EFFECT_DATA_LEN];
+        effect_list[region][start + i].effect = effects[i];
         effect_list[region][start + i].hue    = data[4 + i * EFFECT_DATA_LEN];
         effect_list[region][start + i].sat    = data[5 + i * EFFECT_DATA_LEN];
         effect_list[region][start + i].speed  = data[6 + i * EFFECT_DATA_LEN];
@@ -276,6 +280,10 @@ bool mixed_rgb_set_effect_list(uint8_t *data) {
     update_mixed_rgb_effect_count();
 
     return true;
+}
+
+bool mixed_rgb_set_effect_list(uint8_t *data) {
+    return mixed_rgb_set_effect_list_with_ids(data, false);
 }
 
 static bool kc_rgb_save(void) {
@@ -388,7 +396,7 @@ void kc_rgb_matrix_rx(bool usb, uint8_t *data, uint8_t length) {
             break;
 
         case MIXED_EFFECT_RGB_SET_EFFECT_LIST:
-            success = mixed_rgb_set_effect_list(&data[2]);
+            success = mixed_rgb_set_effect_list_with_ids(&data[2], true);
             break;
 
         default:

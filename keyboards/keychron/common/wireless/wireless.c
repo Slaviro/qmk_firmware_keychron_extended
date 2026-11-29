@@ -687,7 +687,7 @@ bool wireless_lpm_set(uint8_t *data) {
 
     // Reset backlight timeout
     if ((get_transport() & TRANSPORT_WIRELESS) && wireless_state == WT_CONNECTED) {
-        indicator_set_backlit_timeout(backlit_disable_time * 1000);
+        indicator_set_backlit_timeout(connected_backlight_timeout_ms());
         indicator_reset_backlit_time();
 
 #    ifdef MOUSEKEY_ENABLE

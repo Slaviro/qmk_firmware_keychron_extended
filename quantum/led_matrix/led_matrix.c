@@ -263,14 +263,21 @@ static void led_task_timers(void) {
 
     // Update double buffer last hit timers
 #ifdef LED_MATRIX_KEYREACTIVE_ENABLED
-    uint8_t count = last_hit_buffer.count;
-    for (uint8_t i = 0; i < count; ++i) {
-        if (UINT16_MAX - deltaTime < last_hit_buffer.tick[i]) {
-            last_hit_buffer.count--;
+    // A hit whose timer cannot count any further is forgotten, and the newer hits behind it
+    // move down to close the gap. Only lowering the count would drop the newest hit instead
+    // and leave the expired one in place.
+    uint8_t kept = 0;
+    for (uint8_t i = 0; i < last_hit_buffer.count; ++i) {
+        if (deltaTime > (uint32_t)(UINT16_MAX - last_hit_buffer.tick[i])) {
             continue;
         }
-        last_hit_buffer.tick[i] += deltaTime;
+        last_hit_buffer.x[kept]     = last_hit_buffer.x[i];
+        last_hit_buffer.y[kept]     = last_hit_buffer.y[i];
+        last_hit_buffer.index[kept] = last_hit_buffer.index[i];
+        last_hit_buffer.tick[kept]  = last_hit_buffer.tick[i] + deltaTime;
+        kept++;
     }
+    last_hit_buffer.count = kept;
 #endif // LED_MATRIX_KEYREACTIVE_ENABLED
 }
 

@@ -40,3 +40,28 @@ ifeq ($(strip $(USB_REPORT_INTERVAL_ENABLE)), yes)
 OPT_DEFS += -DUSB_REPORT_INTERVAL_ENABLE
 SRC += $(KEYCHRON_COMMON_DIR)/usb_report_rate.c
 endif
+
+# The Ripple effect is built by rgb/rgb.mk, which is only used with Keychron's RGB module.
+ifeq ($(strip $(RIPPLE_ENABLE)), yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE))$(strip $(KEYCHRON_RGB_ENABLE)), yesyes)
+$(error RIPPLE_ENABLE = yes needs an RGB Matrix board with KEYCHRON_RGB_ENABLE = yes)
+endif
+endif
+
+# One backlight idle timeout for cable, Bluetooth and 2.4 GHz, see kc_settings.h.
+ifeq ($(strip $(BACKLIGHT_TIMEOUT_ENABLE)), yes)
+OPT_DEFS += -DBACKLIGHT_TIMEOUT_ENABLE
+KC_SETTINGS_ENABLE = yes
+endif
+
+ifeq ($(strip $(HEATMAP_PLUS_ENABLE)), yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE))$(strip $(KEYCHRON_RGB_ENABLE)), yesyes)
+$(error HEATMAP_PLUS_ENABLE = yes needs an RGB Matrix board with KEYCHRON_RGB_ENABLE = yes)
+endif
+endif
+
+# Storage and VIA access for the optional lighting features.
+ifeq ($(strip $(KC_SETTINGS_ENABLE)), yes)
+OPT_DEFS += -DKC_SETTINGS_ENABLE
+SRC += $(KEYCHRON_COMMON_DIR)/kc_settings.c
+endif

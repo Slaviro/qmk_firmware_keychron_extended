@@ -19,6 +19,9 @@
 #    include "quantum.h"
 #    include "rgb_matrix.h"
 #    include "keychron_rgb_type.h"
+#    ifdef HEATMAP_PLUS_ENABLE
+#        include "typing_heatmap_plus.h"
+#    endif
 
 #    define RGB_MATRIX_EFFECT(name, ...) extern bool name(effect_params_t *params);
 #    include "rgb_matrix_effects.inc"
@@ -171,11 +174,16 @@ static bool multiple_rgb_effect_runner(effect_params_t *params, uint8_t layer) {
 }
 
 void rgb_matrix_handle_key_event_kb(uint8_t row, uint8_t col, bool pressed) {
-    if (pressed) {
-        if (rgb_matrix_config.mode == RGB_MATRIX_CUSTOM_MIXED_RGB) {
-            extern void process_rgb_matrix_typing_heatmap(uint8_t row, uint8_t col);
-            if (typingHeatmap) process_rgb_matrix_typing_heatmap(row, col);
-        }
+    if (!pressed) return;
+
+    if (rgb_matrix_config.mode == RGB_MATRIX_CUSTOM_MIXED_RGB && typingHeatmap) {
+        extern void process_rgb_matrix_typing_heatmap(uint8_t row, uint8_t col);
+        process_rgb_matrix_typing_heatmap(row, col);
     }
+#    ifdef HEATMAP_PLUS_ENABLE
+    if (rgb_matrix_config.mode == RGB_MATRIX_CUSTOM_TYPING_HEATMAP_PLUS) {
+        typing_heatmap_plus_keypress(row, col);
+    }
+#    endif
 }
 #endif

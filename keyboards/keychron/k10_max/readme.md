@@ -42,3 +42,24 @@ If you just want to remap keys, configure layers, or change lighting, you don't 
 
 Keychron Launcher works out of the box with no JSON import required, providing a simpler browser-based setup flow for supported boards. Safari and other non-Chromium browsers will not work with Keychron Launcher.
 
+### Extended lighting for ANSI RGB
+
+Launcher uses the factory lighting IDs, including Per-Key RGB and Mixed RGB.
+For the extended effect list in Launcher, import the definition generated with
+`--launcher` on its [JSON configuration page](https://launcher.keychron.com/#/json).
+For Ripple, Effect Speed controls wave speed and Color controls the background
+hue and saturation. Use the VIA definition from the same build to edit the wave
+shape, color, brightness, outline, and the backlight timeout.
+
+Typing Heatmap uses the standard QMK palette and a dark background. Select
+Typing Heatmap Plus in VIA to set Background Brightness and Background Color.
+In Thermal mode, Color sets the endpoint of the heat palette and Effect Speed
+controls cooling. In Random Fade mode, each press chooses a saturated hue
+that differs from a colored background and from the lit keys nearby. With a lit
+background, the key sweeps through saturated hues, then blends into it. Random
+Fade Classic uses the same starting hue selection and the original shorter
+fade, taking the short path to the background hue and blending from the start.
+A repeat before the end of the fade restarts it in the same starting hue while
+that hue still contrasts with the background.
+Effect Speed controls the duration. Set Background Brightness to zero for a
+dark background and a fade that keeps the key's hue.

@@ -35,6 +35,7 @@ typedef struct {
 
 void        set_transport(transport_t new_transport);
 transport_t get_transport(void);
+uint32_t    usb_backlight_timeout_ms(void);
 
 void usb_power_connect(void);
 void usb_power_disconnect(void);

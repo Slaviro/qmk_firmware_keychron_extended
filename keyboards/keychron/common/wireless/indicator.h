@@ -108,6 +108,7 @@ typedef struct PACKED {
 void indicator_init(void);
 void indicator_set(wt_state_t state, uint8_t host_index);
 void indicator_set_backlit_timeout(uint32_t time);
+uint32_t connected_backlight_timeout_ms(void);
 void indicator_reset_backlit_time(void);
 bool indicator_hook_key(uint16_t keycode);
 void indicator_stop(void);
