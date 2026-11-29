@@ -56,6 +56,9 @@ An extended fork of [Keychron/qmk_firmware](https://github.com/Keychron/qmk_firm
   - Works on both **wireless** Keychron boards (unified across USB, Bluetooth, and 2.4 GHz) and **wired-only** RGB / LED Matrix boards.
 - **Keychron Launcher Host Effect ID Compatibility (`KEYCHRON_RGB_HOST_MODES`)**:
   - Optional HID-boundary translation (`keyboards/keychron/common/rgb/rgb_host_modes.c`) that preserves factory effect IDs (including `Per-Key RGB` and `Mixed RGB`) for Keychron Launcher even when additional core and custom RGB effects are enabled.
+- **Automatic VIA & Keychron Launcher JSON Generation (`util/keychron_gen_via_json.py`)**:
+  - Building any VIA-enabled Keychron RGB Matrix firmware automatically generates matching `via_<target>.json` (full VIA controls) and `via_<target>_launcher.json` (for Keychron Launcher) next to the compiled `.bin` (both in `.build/` and in the repository root, matched by `.gitignore`).
+  - Automatically discovers the stock board definition under `keyboards/<brand>/<series>/via_json/` by USB VID/PID. Pass `KEYCHRON_VIA_JSON_AUTO=no` to skip.
 
 ### 3. OpenRGB / VialRGB Direct Mode over USB (`feature/openrgb`)
 
@@ -109,7 +112,7 @@ git clone --recurse-submodules https://github.com/Slaviro/qmk_firmware_keychron_
 cd qmk_firmware_keychron_extended
 ```
 
-Build the K10 Max ANSI RGB firmware:
+Build the K10 Max ANSI RGB firmware (also automatically generates `via_keychron_k10_max_ansi_rgb_keychron.json` and `via_keychron_k10_max_ansi_rgb_keychron_launcher.json`):
 
 ```bash
 make keychron/k10_max/ansi/rgb:keychron
@@ -120,6 +123,13 @@ Or enable features on another Keychron board directly from the command line:
 ```bash
 make keychron/q1_max/ansi_encoder:keychron \
   RIPPLE_ENABLE=yes HEATMAP_PLUS_ENABLE=yes BACKLIGHT_TIMEOUT_ENABLE=yes KEYCHRON_VIALRGB_ENABLE=yes
+```
+
+To generate a VIA or Launcher JSON manually for any built board:
+
+```bash
+python3 util/keychron_gen_via_json.py . keychron/k10_max/ansi/rgb keychron auto via_custom.json
+python3 util/keychron_gen_via_json.py --launcher . keychron/k10_max/ansi/rgb keychron auto via_launcher.json
 ```
 
 Run the host-side VialRGB protocol tests (wireless + wired-only):
