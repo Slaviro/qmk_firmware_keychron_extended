@@ -87,3 +87,28 @@ ifeq ($(strip $(KC_SETTINGS_ENABLE)), yes)
 OPT_DEFS += -DKC_SETTINGS_ENABLE
 SRC += $(KEYCHRON_COMMON_DIR)/kc_settings.c
 endif
+
+# Auto-generate VIA and Keychron Launcher JSON definitions matching the compiled firmware.
+# Output files (via_<target>.json and via_<target>_launcher.json) are written next to the
+# firmware binary in $(BUILD_DIR) and copied to the repository root (matched by .gitignore).
+# Pass KEYCHRON_VIA_JSON_AUTO=no to skip.
+KEYCHRON_VIA_JSON_AUTO ?= yes
+ifeq ($(strip $(KEYCHRON_VIA_JSON_AUTO)), yes)
+ifeq ($(strip $(RGB_MATRIX_ENABLE)), yes)
+cpfirmware: keychron_via_json
+.PHONY: keychron_via_json
+keychron_via_json: cpfirmware_qmk
+	@if [ "$(strip $(VIA_ENABLE))" = "yes" ] && [ -f "$(INTERMEDIATE_OUTPUT)/cflags.txt" ]; then \
+		python3 "$(TOP_DIR)/util/keychron_gen_via_json.py" --allow-missing-stock --obj-dir "$(INTERMEDIATE_OUTPUT)" \
+			"$(TOP_DIR)" "$(KEYBOARD)" "$(KEYMAP)" auto "$(BUILD_DIR)/via_$(TARGET).json" >/dev/null && \
+		if [ -f "$(BUILD_DIR)/via_$(TARGET).json" ]; then \
+			$(COPY) "$(BUILD_DIR)/via_$(TARGET).json" "via_$(TARGET).json" && \
+			printf "Generated VIA JSON: via_$(TARGET).json\n" && \
+			python3 "$(TOP_DIR)/util/keychron_gen_via_json.py" --launcher --allow-missing-stock --obj-dir "$(INTERMEDIATE_OUTPUT)" \
+				"$(TOP_DIR)" "$(KEYBOARD)" "$(KEYMAP)" auto "$(BUILD_DIR)/via_$(TARGET)_launcher.json" >/dev/null && \
+			$(COPY) "$(BUILD_DIR)/via_$(TARGET)_launcher.json" "via_$(TARGET)_launcher.json" && \
+			printf "Generated Launcher JSON: via_$(TARGET)_launcher.json\n"; \
+		fi; \
+	fi
+endif
+endif
