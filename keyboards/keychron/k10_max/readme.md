@@ -63,3 +63,33 @@ A repeat before the end of the fade restarts it in the same starting hue while
 that hue still contrasts with the background.
 Effect Speed controls the duration. Set Background Brightness to zero for a
 dark background and a fade that keeps the key's hue.
+
+
+## OpenRGB Effects over USB
+
+The `keychron/k10_max/ansi/rgb:keychron` build supports Direct mode through
+OpenRGB's VialRGB controller. Use Cable mode with matching releases of OpenRGB
+and the Effects Plugin (1.1).
+
+1. In OpenRGB, open **Settings → Manual Devices → Add** and select
+   **QMK VialRGB Device**. Enter USB VID `3434` and PID `0AA0` in hex.
+2. In **Settings → Supported Devices**, disable the **Keychron RGB QMK/ZMK
+   Keyboard** detector. Save the manual entry, then fully quit and reopen
+   OpenRGB, including any tray instance. OpenRGB 1.1 registers manually added
+   VialRGB detectors at the first scan of each process, so a rescan alone
+   cannot register a new entry. The device description should read
+   **QMK VialRGB Device**. Keep VIA and Keychron Launcher closed while
+   streaming over the shared HID interface.
+3. In the Effects Plugin, select the keyboard zone and try **RainbowWave**.
+   Direct mode can also set different colors and brightness on individual LEDs.
+   OpenRGB builds its 2D zone from the electrical matrix, so a few positions,
+   such as large numpad keys, can differ from the printed layout.
+
+The keyboard resumes its onboard effect with the current VIA settings five
+seconds after the last complete frame of an OpenRGB animation. Two complete
+frames less than two seconds apart are treated as an animation. A single
+static update and explicit Off stay active until a keyboard lighting key or
+a VIA lighting change takes control, or until USB disconnects. Direct frames
+live only in RAM.
+
+Host protocol check: `sh util/keychron_vialrgb_test/run.sh`.

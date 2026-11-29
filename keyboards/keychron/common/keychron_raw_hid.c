@@ -284,6 +284,13 @@ bool kc_raw_hid_rx(uint8_t src, uint8_t *data, uint8_t length) {
 
 #    if defined(VIA_ENABLE)
 bool via_command_kb(uint8_t src, uint8_t *data, uint8_t length) {
+#        ifdef KEYCHRON_VIALRGB_ENABLE
+    extern bool keychron_vialrgb_receive(uint8_t src, uint8_t *data, uint8_t length);
+    if (keychron_vialrgb_receive(src, data, length)) {
+        kc_raw_hid_send(src, data, length);
+        return true;
+    }
+#        endif
     return kc_raw_hid_rx(src, data, length);
 }
 
