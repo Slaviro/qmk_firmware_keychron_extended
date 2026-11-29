@@ -7,14 +7,22 @@
 #include "raw_hid.h"
 #include "rgb_matrix.h"
 #include "timer.h"
-#include "transport.h"
+#if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
+#    include "transport.h"
+#endif
 #include "usb_device_state.h"
 
 #define __ NO_LED
 #include "led_config.inc"
 #undef __
 
-static transport_t           transport = TRANSPORT_USB;
+#if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
+static transport_t transport = TRANSPORT_USB;
+
+transport_t get_transport(void) {
+    return transport;
+}
+#endif
 static usb_configure_state_t usb_state = USB_DEVICE_STATE_CONFIGURED;
 static uint32_t              now;
 static rgb_t                 output[RGB_MATRIX_LED_COUNT];
@@ -22,10 +30,6 @@ static uint8_t               report[RAW_EPSIZE];
 
 hardware_id_t get_hardware_id(void) {
     return (hardware_id_t){{1, 2, 3, 4}};
-}
-
-transport_t get_transport(void) {
-    return transport;
 }
 
 usb_configure_state_t usb_device_state_get_configure_state(void) {
@@ -237,11 +241,13 @@ static void test_mode_and_usb_lifecycle(void) {
 
     select_mode(1);
     send_frame(30);
-    notify_usb_device_state_change_user((struct usb_device_state){.configure_state = USB_DEVICE_STATE_INIT});
+    extern void keychron_vialrgb_usb_state_change(struct usb_device_state state);
+    keychron_vialrgb_usb_state_change((struct usb_device_state){.configure_state = USB_DEVICE_STATE_INIT});
     assert(!rgb_matrix_direct_active_kb());
     send_frame(90);
     assert(!rgb_matrix_direct_active_kb());
 
+#if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
     select_mode(1);
     send_frame(100);
     assert(rgb_matrix_direct_active_kb());
@@ -249,6 +255,7 @@ static void test_mode_and_usb_lifecycle(void) {
     assert(!rgb_matrix_direct_active_kb());
     transport = TRANSPORT_USB;
     assert(!rgb_matrix_direct_active_kb());
+#endif
 }
 
 int main(void) {

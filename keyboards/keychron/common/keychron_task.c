@@ -34,6 +34,13 @@ __attribute__((weak)) bool process_record_keychron_kb(uint16_t keycode, keyrecor
 }
 
 bool process_record_keychron(uint16_t keycode, keyrecord_t *record) {
+#ifdef KEYCHRON_VIALRGB_ENABLE
+    if (record->event.pressed && (IS_UNDERGLOW_KEYCODE(keycode) || IS_RGB_MATRIX_KEYCODE(keycode))) {
+        extern void keychron_vialrgb_release(void);
+        keychron_vialrgb_release();
+    }
+#endif
+
     if (!process_record_keychron_common(keycode, record)) return false;
 
 #ifdef ANANLOG_MATRIX

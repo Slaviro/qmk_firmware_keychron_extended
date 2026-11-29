@@ -87,3 +87,12 @@ ifeq ($(strip $(KC_SETTINGS_ENABLE)), yes)
 OPT_DEFS += -DKC_SETTINGS_ENABLE
 SRC += $(KEYCHRON_COMMON_DIR)/kc_settings.c
 endif
+
+# OpenRGB / VialRGB Direct mode over USB Raw HID.
+ifeq ($(strip $(KEYCHRON_VIALRGB_ENABLE)), yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE)), yes)
+$(error KEYCHRON_VIALRGB_ENABLE = yes needs RGB_MATRIX_ENABLE = yes)
+endif
+OPT_DEFS += -DKEYCHRON_VIALRGB_ENABLE -DRGB_MATRIX_DIRECT_ENABLE
+SRC += $(KEYCHRON_COMMON_DIR)/rgb/openrgb_vialrgb.c
+endif
