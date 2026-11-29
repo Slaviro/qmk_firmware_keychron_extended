@@ -24,7 +24,7 @@ bool DIGITAL_RAIN(effect_params_t* params) {
     RGB_MATRIX_USE_LIMITS(led_min, led_max);
 
     if (params->init) {
-        rgb_matrix_region_set_color_all(params->region, 0, 0, 0);
+        rgb_matrix_set_color_all(0, 0, 0);
         memset(rain_rgb_frame_buffer, 0, sizeof(rain_rgb_frame_buffer));
         drop = 0;
     }
@@ -69,12 +69,12 @@ bool DIGITAL_RAIN(effect_params_t* params) {
                     if (rain_rgb_frame_buffer[row][col] > pure_green_intensity) {
                         const uint8_t boost = (uint8_t)((uint16_t)max_brightness_boost * (rain_rgb_frame_buffer[row][col] - pure_green_intensity) / (max_intensity - pure_green_intensity));
                         for (uint8_t index = 0; index < led_count; index++) {
-                            rgb_matrix_region_set_color(params->region, led[index], boost, max_intensity, boost);
+                            rgb_matrix_set_color(led[index], boost, max_intensity, boost);
                         }
                     } else {
                         const uint8_t green = (uint8_t)((uint16_t)max_intensity * rain_rgb_frame_buffer[row][col] / pure_green_intensity);
                         for (uint8_t index = 0; index < led_count; index++) {
-                            rgb_matrix_region_set_color(params->region, led[index], 0, green, 0);
+                            rgb_matrix_set_color(led[index], 0, green, 0);
                         }
                     }
                 }

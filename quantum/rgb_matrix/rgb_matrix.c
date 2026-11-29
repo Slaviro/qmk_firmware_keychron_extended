@@ -88,7 +88,7 @@ static bool            suspend_state      = false;
 static uint8_t         rgb_last_enable    = UINT8_MAX;
 static uint8_t         rgb_last_effect    = UINT8_MAX;
 static uint8_t         rgb_current_effect = 0;
-static effect_params_t rgb_effect_params  = {0, LED_FLAG_ALL, false, 0};
+static effect_params_t rgb_effect_params  = {0, LED_FLAG_ALL, false};
 static rgb_task_states rgb_task_state     = SYNCING;
 #if RGB_MATRIX_TIMEOUT > 0
 static uint32_t rgb_matrix_timeout = RGB_MATRIX_TIMEOUT;
@@ -107,9 +107,6 @@ static last_hit_t last_hit_buffer;
 #if defined(RGB_MATRIX_SPLIT)
 const uint8_t k_rgb_matrix_split[2] = RGB_MATRIX_SPLIT;
 #endif
-// mixed rgb regions
-uint8_t rgb_regions[RGB_MATRIX_LED_COUNT];
-
 EECONFIG_DEBOUNCE_HELPER(rgb_matrix, rgb_matrix_config);
 
 void rgb_matrix_increase_val_helper(bool write_to_eeprom);
@@ -190,7 +187,26 @@ __attribute__((weak)) int rgb_matrix_led_index(int index) {
     return index;
 }
 
+#ifdef RGB_MATRIX_REGIONS_ENABLE
+static const uint8_t *rgb_matrix_render_regions;
+static uint8_t        rgb_matrix_render_region;
+
+void rgb_matrix_set_render_region(const uint8_t *led_regions, uint8_t region) {
+    rgb_matrix_render_regions = led_regions;
+    rgb_matrix_render_region  = led_regions ? region : 0;
+}
+
+uint8_t rgb_matrix_get_render_region(void) {
+    return rgb_matrix_render_region;
+}
+#endif
+
 void rgb_matrix_set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
+#ifdef RGB_MATRIX_REGIONS_ENABLE
+    if (rgb_matrix_render_regions && ((unsigned)index >= RGB_MATRIX_LED_COUNT || rgb_matrix_render_regions[index] != rgb_matrix_render_region)) {
+        return;
+    }
+#endif
     const int led_index = rgb_matrix_led_index(index);
     if (led_index < 0) {
         return;
@@ -200,24 +216,20 @@ void rgb_matrix_set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
 }
 
 void rgb_matrix_set_color_all(uint8_t red, uint8_t green, uint8_t blue) {
+#ifdef RGB_MATRIX_REGIONS_ENABLE
+    if (rgb_matrix_render_regions) {
+        for (int i = 0; i < RGB_MATRIX_LED_COUNT; ++i) {
+            rgb_matrix_set_color(i, red, green, blue);
+        }
+        return;
+    }
+#endif
 #if defined(RGB_MATRIX_SPLIT)
     for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++)
         rgb_matrix_set_color(i, red, green, blue);
 #else
     rgb_matrix_driver.set_color_all(red, green, blue);
 #endif
-}
-
-void rgb_matrix_region_set_color(uint8_t region, int index, uint8_t red, uint8_t green, uint8_t blue) {
-    if (rgb_regions[index] == region) {
-        rgb_matrix_driver.set_color(index, red, green, blue);
-    }
-}
-
-void rgb_matrix_region_set_color_all(uint8_t region, uint8_t red, uint8_t green, uint8_t blue) {
-    for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++)
-        if (((g_led_config.flags[i] & 0xF0) >> 4) == region)
-            rgb_matrix_set_color(i, red, green, blue);
 }
 
 __attribute__((weak)) void rgb_matrix_handle_key_event_kb(uint8_t row, uint8_t col, bool pressed) {}
@@ -371,7 +383,6 @@ static void rgb_task_render(uint8_t effect) {
     rgb_effect_params.init = (effect != rgb_last_effect) || (rgb_matrix_config.enable != rgb_last_enable);
     // reload config if effect changed
     if (effect != rgb_last_effect) {
-        memset(rgb_regions, 0, RGB_MATRIX_LED_COUNT);
         rgb_config_t rgb_cfg;
         eeprom_read_block(&rgb_cfg, EECONFIG_RGB_MATRIX, sizeof(rgb_cfg));
         rgb_matrix_config.hsv = rgb_cfg.hsv;

@@ -66,7 +66,6 @@ extern HSV     per_key_led[RGB_MATRIX_LED_COUNT];
 extern HSV     default_per_key_led[RGB_MATRIX_LED_COUNT];
 
 extern uint8_t         regions[RGB_MATRIX_LED_COUNT];
-extern uint8_t         rgb_regions[RGB_MATRIX_LED_COUNT];
 extern effect_config_t effect_list[EFFECT_LAYERS][EFFECTS_PER_LAYER];
 extern uint8_t         default_region[RGB_MATRIX_LED_COUNT];
 
@@ -234,7 +233,6 @@ bool mixed_rgb_set_regions(uint8_t *data) {
         if (data[2 + i] >= EFFECT_LAYERS) return false;
 
     memcpy(&regions[start], &data[2], count);
-    memcpy(&rgb_regions[start], &data[2], count);
 
     return true;
 }

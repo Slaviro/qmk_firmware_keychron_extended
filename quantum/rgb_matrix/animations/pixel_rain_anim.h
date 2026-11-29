@@ -13,7 +13,7 @@ void PIXEL_RAIN_init(void) {
 
 bool PIXEL_RAIN(effect_params_t* params) {
     static uint8_t index[2] = {0, 0};
-    const uint8_t  region   = params->region < 2 ? params->region : 0;
+    const uint8_t  region   = rgb_matrix_get_render_region() == 1;
 
     if (params->iter == 0 && params->init) {
         index[region] = random8_max(RGB_MATRIX_LED_COUNT);
@@ -25,7 +25,7 @@ bool PIXEL_RAIN(effect_params_t* params) {
             // Assign a random HSV color to hsv with 50% probability, otherwise assign zeroed hsv
             hsv_t hsv = (random8() & 2) ? (hsv_t){0, 0, 0} : (hsv_t){random8(), random8_min_max(127, 255), rgb_matrix_config.hsv.v};
             rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
-            rgb_matrix_region_set_color(params->region, index[region], rgb.r, rgb.g, rgb.b);
+            rgb_matrix_set_color(index[region], rgb.r, rgb.g, rgb.b);
         }
         if (!rgb_matrix_check_finished_leds(led_max)) {
             // In the final LED range, update the LED index and advance the timer for

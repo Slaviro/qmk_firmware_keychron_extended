@@ -29,7 +29,6 @@
 extern uint8_t per_key_rgb_type;
 
 // MIXED_RGB data
-extern uint8_t  rgb_regions[RGB_MATRIX_LED_COUNT];
 uint8_t         regions[RGB_MATRIX_LED_COUNT] = {0}; //
 effect_config_t effect_list[EFFECT_LAYERS][EFFECTS_PER_LAYER];
 
@@ -40,7 +39,7 @@ uint32_t layer_effect_timer[EFFECT_LAYERS] = {0};
 // Typing heatmap
 uint8_t typingHeatmap = 0;
 
-static bool multiple_rgb_effect_runner(effect_params_t *params);
+static bool multiple_rgb_effect_runner(effect_params_t *params, uint8_t layer);
 
 void mixed_rgb_reset(void) {
     typingHeatmap = 0;
@@ -66,31 +65,29 @@ void update_mixed_rgb_effect_count(void) {
 bool mixed_rgb(effect_params_t *params) {
     bool ret;
 
-    extern uint8_t rgb_regions[RGB_MATRIX_LED_COUNT];
     if (params->init) {
-        memcpy(rgb_regions, regions, RGB_MATRIX_LED_COUNT);
         memset(layer_effect_index, 0, sizeof(layer_effect_index));
 
         mixed_rgb_reset();
     }
 
-    for (int8_t i = EFFECT_LAYERS - 1; i >= 0; i--) {
-        params->region = i;
-        ret            = multiple_rgb_effect_runner(params);
+    for (int8_t layer = EFFECT_LAYERS - 1; layer >= 0; layer--) {
+        rgb_matrix_set_render_region(regions, layer);
+        ret = multiple_rgb_effect_runner(params, layer);
     }
+    rgb_matrix_set_render_region(NULL, 0);
 
     return ret;
 }
 
 #    define TRANSITION_TIME 1000
 
-bool multiple_rgb_effect_runner(effect_params_t *params) {
+static bool multiple_rgb_effect_runner(effect_params_t *params, uint8_t layer) {
     HSV     hsv          = rgb_matrix_get_hsv();
     uint8_t backup_value = hsv.v;
 
     bool    transation = false;
     bool    rendering  = false;
-    uint8_t layer      = params->region;
 
     uint8_t effect_index = layer_effect_index[layer];
 
@@ -121,7 +118,7 @@ bool multiple_rgb_effect_runner(effect_params_t *params) {
     } else if (layer_effect_count[layer] == 1 && effect_list[layer][effect_index].effect == 0) {
         for (uint8_t i = 0; i < EFFECTS_PER_LAYER; i++) {
             if (effect_list[layer][i].effect != 0) {
-                effect_index = layer_effect_index[params->region] = i;
+                effect_index = layer_effect_index[layer] = i;
                 break;
             }
         }

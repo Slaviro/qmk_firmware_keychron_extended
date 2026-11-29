@@ -21,7 +21,7 @@ bool PIXEL_FRACTAL(effect_params_t* params) {
     static bool led[MATRIX_ROWS][MID_COL];
 
     if (params->init) {
-        rgb_matrix_region_set_color_all(params->region, 0, 0, 0);
+        rgb_matrix_set_color_all(0, 0, 0);
         memset(led, 0, sizeof(led));
     }
 
@@ -36,10 +36,10 @@ bool PIXEL_FRACTAL(effect_params_t* params) {
                 uint8_t l_idx     = g_led_config.matrix_co[row][col];
                 uint8_t r_idx     = g_led_config.matrix_co[row][MATRIX_COLS - 1 - col];
                 if (l_idx >= led_min && l_idx < led_max && HAS_ANY_FLAGS(g_led_config.flags[l_idx], params->flags)) {
-                    rgb_matrix_region_set_color(params->region, l_idx, index_rgb.r, index_rgb.g, index_rgb.b);
+                    rgb_matrix_set_color(l_idx, index_rgb.r, index_rgb.g, index_rgb.b);
                 }
                 if (r_idx >= led_min && r_idx < led_max && HAS_ANY_FLAGS(g_led_config.flags[r_idx], params->flags)) {
-                    rgb_matrix_region_set_color(params->region, r_idx, index_rgb.r, index_rgb.g, index_rgb.b);
+                    rgb_matrix_set_color(r_idx, index_rgb.r, index_rgb.g, index_rgb.b);
                 }
             }
         }

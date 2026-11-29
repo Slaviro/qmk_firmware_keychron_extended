@@ -59,7 +59,7 @@ bool TYPING_HEATMAP(effect_params_t* params) {
     RGB_MATRIX_USE_LIMITS(led_min, led_max);
 
     if (params->init) {
-        rgb_matrix_region_set_color_all(params->region, 0, 0, 0);
+        rgb_matrix_set_color_all(0, 0, 0);
         memset(g_rgb_frame_buffer, 0, sizeof g_rgb_frame_buffer);
     }
 
@@ -97,7 +97,7 @@ bool TYPING_HEATMAP(effect_params_t* params) {
                     hsv_t hsv = {170 - qsub8(val, 85), rgb_matrix_config.hsv.s, scale8((qadd8(170, val) - 170) * 3, rgb_matrix_config.hsv.v)};
                     rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
 
-                    rgb_matrix_region_set_color(params->region, led_index, rgb.r, rgb.g, rgb.b);
+                    rgb_matrix_set_color(led_index, rgb.r, rgb.g, rgb.b);
                     processed = true;
                 }
             }

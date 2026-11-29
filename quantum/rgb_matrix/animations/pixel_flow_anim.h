@@ -25,7 +25,7 @@ bool PIXEL_FLOW(effect_params_t* params) {
 
     if (params->init) {
         // Clear LEDs and fill the state array
-        rgb_matrix_region_set_color_all(params->region, 0, 0, 0);
+        rgb_matrix_set_color_all(0, 0, 0);
         for (uint8_t j = 0; j < RGB_MATRIX_LED_COUNT; ++j) {
             led[j] = (random8() & 2) ? (rgb_t){0, 0, 0} : rgb_matrix_hsv_to_rgb((hsv_t){random8(), random8_min_max(127, 255), rgb_matrix_config.hsv.v});
         }
@@ -35,7 +35,7 @@ bool PIXEL_FLOW(effect_params_t* params) {
     // Light LEDs based on state array
     for (uint8_t i = led_min; i < led_max; ++i) {
         RGB_MATRIX_TEST_LED_FLAGS();
-        rgb_matrix_region_set_color(params->region, i, led[i].r, led[i].g, led[i].b);
+        rgb_matrix_set_color(i, led[i].r, led[i].g, led[i].b);
     }
 
     if (!rgb_matrix_check_finished_leds(led_max)) {

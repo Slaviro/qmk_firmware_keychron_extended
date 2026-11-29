@@ -11,7 +11,7 @@ static void raindrops_set_color(uint8_t i, effect_params_t* params) {
     hsv.h += (deltaH * random8_max(3));
 
     rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
-    rgb_matrix_region_set_color(params->region, i, rgb.r, rgb.g, rgb.b);
+    rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
 }
 
 bool RAINDROPS(effect_params_t* params) {
