@@ -389,3 +389,12 @@ bool led_update_kb(led_t led_state) {
     return res;
 }
 #endif
+
+#if defined(KEYCHRON_VIALRGB_ENABLE) && !defined(KEYCOMBO_CONN_SWITCH_ENABLE)
+#    include "usb_device_state.h"
+void notify_usb_device_state_change_kb(struct usb_device_state usb_device_state) {
+    extern void keychron_vialrgb_usb_state_change(struct usb_device_state state);
+    keychron_vialrgb_usb_state_change(usb_device_state);
+    notify_usb_device_state_change_user(usb_device_state);
+}
+#endif

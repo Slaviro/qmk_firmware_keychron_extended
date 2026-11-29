@@ -40,3 +40,11 @@ ifeq ($(strip $(USB_REPORT_INTERVAL_ENABLE)), yes)
 OPT_DEFS += -DUSB_REPORT_INTERVAL_ENABLE
 SRC += $(KEYCHRON_COMMON_DIR)/usb_report_rate.c
 endif
+
+ifeq ($(strip $(KEYCHRON_VIALRGB_ENABLE)), yes)
+ifneq ($(strip $(RGB_MATRIX_ENABLE)), yes)
+$(error KEYCHRON_VIALRGB_ENABLE = yes needs RGB_MATRIX_ENABLE = yes)
+endif
+OPT_DEFS += -DKEYCHRON_VIALRGB_ENABLE -DRGB_MATRIX_DIRECT_ENABLE
+SRC += $(KEYCHRON_COMMON_DIR)/rgb/openrgb_vialrgb.c
+endif

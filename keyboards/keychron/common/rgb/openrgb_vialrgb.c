@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 
-#include "hardware_id.h"
-#include "raw_hid.h"
 #include "rgb_matrix.h"
-#include "timer.h"
-#include "transport.h"
 #include "usb_device_state.h"
-#include "via.h"
+
+#ifdef VIA_ENABLE
+
+#    include "hardware_id.h"
+#    include "raw_hid.h"
+#    include "timer.h"
+#    if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
+#        include "transport.h"
+#    endif
+#    include "via.h"
 
 enum {
     VIAL_PREFIX                    = 0xFE,
@@ -45,7 +52,12 @@ static bool          stream_active;
 static uint32_t      last_frame_at;
 
 static bool usb_configured(void) {
-    return get_transport() == TRANSPORT_USB && usb_device_state_get_configure_state() == USB_DEVICE_STATE_CONFIGURED;
+#    if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
+    if (get_transport() != TRANSPORT_USB) {
+        return false;
+    }
+#    endif
+    return usb_device_state_get_configure_state() == USB_DEVICE_STATE_CONFIGURED;
 }
 
 static void select_output(output_mode_t mode) {
@@ -61,7 +73,7 @@ void keychron_vialrgb_release(void) {
     select_output(OUTPUT_ONBOARD);
 }
 
-void notify_usb_device_state_change_user(struct usb_device_state state) {
+void keychron_vialrgb_usb_state_change(struct usb_device_state state) {
     if (state.configure_state != USB_DEVICE_STATE_CONFIGURED) {
         keychron_vialrgb_release();
     }
@@ -250,3 +262,19 @@ void rgb_matrix_direct_render_kb(void) {
         rgb_matrix_set_color(led, rgb.r, rgb.g, rgb.b);
     }
 }
+
+#else
+
+void keychron_vialrgb_release(void) {}
+
+void keychron_vialrgb_usb_state_change(struct usb_device_state state) {
+    (void)state;
+}
+
+bool rgb_matrix_direct_active_kb(void) {
+    return false;
+}
+
+void rgb_matrix_direct_render_kb(void) {}
+
+#endif // VIA_ENABLE
